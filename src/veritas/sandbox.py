@@ -91,21 +91,31 @@ class Sandbox(ABC):
         text = str(p)
         return "" if text == "." else text
 
-    def git(self, args: str, timeout: int = 120) -> ExecResult:
-        return self.exec(f"git -c safe.directory='*' {args}", timeout=timeout)
+    # The first `git add -A` in a freshly restored container rehashes the whole tree; with a cold
+    # page cache on a hard disk this can take minutes, so git gets a long limit.
+    GIT_TIMEOUT = 900
+
+    def git(self, args: str, timeout: int | None = None) -> ExecResult:
+        return self.exec(f"git -c safe.directory='*' {args}", timeout=timeout or self.GIT_TIMEOUT)
+
+    @staticmethod
+    def _git_error(what: str, result: ExecResult) -> SandboxError:
+        killed = " (timed out)" if result.exit_code in (124, 137) else ""
+        return SandboxError(f"{what} failed: exit {result.exit_code}{killed} after "
+                            f"{result.seconds:.0f}s: {result.output[-500:]}")
 
     def diff(self) -> str:
         """Current patch against the base commit, including new and deleted files."""
         result = self.git("add -A && git -c safe.directory='*' diff --cached --binary HEAD")
         if result.exit_code != 0:
-            raise SandboxError(f"git diff failed: {result.output[-500:]}")
+            raise self._git_error("git diff", result)
         out = result.output
         return out if not out or out.endswith("\n") else out + "\n"
 
     def tree_hash(self) -> str:
         result = self.git("add -A && git -c safe.directory='*' write-tree")
         if result.exit_code != 0:
-            raise SandboxError(f"git write-tree failed: {result.output[-500:]}")
+            raise self._git_error("git write-tree", result)
         return result.output.strip().splitlines()[-1]
 
     def restore_tree(self, tree: str) -> None:

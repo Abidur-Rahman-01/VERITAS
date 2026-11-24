@@ -63,6 +63,9 @@ def test_full_study_pipeline(tmp_path, dataset, fake_backend):
 
     result = analyze(study.dir, cfg)
     assert result["RQ1"]["n_items"] > 0
+    assert "fisher_p" in result["RQ1"]["discriminative_x_valuable_H5"]
+    h1b = result["RQ1"]["non_monotone_H1b"]
+    assert h1b["best_proper_subset"] + h1b["best_empty"] + h1b["best_all"] == h1b["n"]
     # RQ2 carries an interval on rho, a continuous secondary outcome (FAIL_TO_PASS pass fraction)
     # and per-arm termination counts (wall-clock caps must not differ by arm).
     r2 = result["RQ2"]

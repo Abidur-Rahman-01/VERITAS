@@ -34,3 +34,24 @@ def test_atomic_npz_round_trip_and_no_temp_left(tmp_path):
     data = np.load(target)
     assert data["ids"].tolist() == ["e1"] and data["item"].shape == (1, 3)
     assert [p.name for p in target.parent.iterdir()] == ["k.npz"]
+
+
+def test_git_errors_name_the_exit_code_and_timeout(monkeypatch, tmp_path):
+    """A cold page cache on a hard disk can make the first `git add -A` in a restored container
+    slow; git gets a long limit, and a kill by timeout is reported as such (it was silent)."""
+    import pytest
+
+    from veritas.sandbox import ExecResult, Sandbox, SandboxError
+
+    seen = {}
+
+    class Fake(Sandbox):
+        def exec(self, command, timeout=None):
+            seen["timeout"] = timeout
+            return ExecResult(137, "", 900.0)
+
+    Fake.__abstractmethods__ = frozenset()  # only exec matters here
+    fake = Fake.__new__(Fake)
+    with pytest.raises(SandboxError, match=r"exit 137.*timed out"):
+        fake.tree_hash()
+    assert seen["timeout"] >= 900

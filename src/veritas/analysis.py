@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
+from scipy.stats import fisher_exact
 
 from .stats import (
     cluster_bootstrap,
@@ -37,6 +38,7 @@ def rq1(run: Path, splits: dict[str, str], repos: dict[str, str], n_boot: int) -
     for path in sorted((run / "bsg").glob("*.json")) if (run / "bsg").exists() else []:
         bsg.update(read_json(path))
     two_by_two = Counter()
+    multi = []  # (repository, kind) for checkpoints with >= 2 families
     for path in sorted((run / "labels").glob("*.json")) if (run / "labels").exists() else []:
         label = read_json(path)
         task_id = label["checkpoint_key"].rsplit("__", 2)[0]
@@ -53,6 +55,11 @@ def rq1(run: Path, splits: dict[str, str], repos: dict[str, str], n_boot: int) -
                 two_by_two[(bool(disc), row["aev_single"] > 0)] += 1
         if label.get("summary"):
             summaries.append(label["summary"])
+            fams = label.get("families") or []
+            if len(fams) >= 2:
+                best = label["summary"]["best_subset"]
+                kind = "empty" if not best else ("all" if len(best) == len(fams) else "proper")
+                multi.append((repos[task_id], kind))
             for family, value in label["summary"]["shapley"].items():
                 shapley_by_family[family].append(value)
     by_family = {}
@@ -70,34 +77,53 @@ def rq1(run: Path, splits: dict[str, str], repos: dict[str, str], n_boot: int) -
         "harm_rate_H1a": _rate_ci(items, item_repos, lambda v: v <= 0, n_boot),
         "by_family": by_family,
         "n_checkpoints_with_subsets": len(summaries),
-        "non_monotone_share_H1b": float(np.mean([s["non_monotone"] for s in summaries]))
+        # H1b as in P1: among checkpoints with >= 2 families, the best subset is a proper,
+        # non-empty subset (delivering nothing being best is harm, not non-monotonicity).
+        "non_monotone_H1b": {
+            **_rate_ci([k for _, k in multi], [r for r, _ in multi],
+                       lambda k: k == "proper", n_boot),
+            "best_proper_subset": sum(k == "proper" for _, k in multi),
+            "best_empty": sum(k == "empty" for _, k in multi),
+            "best_all": sum(k == "all" for _, k in multi),
+        },
+        # Legacy quantity, all checkpoints: best subset is any strict subset (includes empty).
+        "best_is_strict_subset_share": float(np.mean([s["non_monotone"] for s in summaries]))
         if summaries else None,
         "mean_interaction": float(np.mean([s["interaction"] for s in summaries]))
         if summaries else None,
         "discriminative_x_valuable_H5": {
             "disc_and_valuable": a, "disc_not_valuable": b, "nondisc_valuable": c,
             "nondisc_not_valuable": d, "odds_ratio_haldane": odds,
+            # Two-sided Fisher exact test of independence (small cells).
+            "fisher_p": float(fisher_exact([[a, b], [c, d]])[1]) if a + b + c + d else None,
         },
     }
 
 
 def cross_actor(run: Path, other: Path) -> dict:
-    """H1c: Spearman of single-item AEV between this run's labels of ``other``'s checkpoints
-    (``cross_labels/<other>/``) and ``other``'s own labels."""
+    """H1c: Spearman of single-item AEV on the same checkpoints and items, this actor vs.
+    ``other``. ``veritas cross-label`` (run with the *other* actor's config, ``--source`` this
+    run) writes ``other/cross_labels/<this study_id>/``; those are paired with this run's own
+    labels. The reverse layout (``run/cross_labels/<other study_id>/`` vs. ``other``'s labels)
+    is also accepted."""
+    run_id = read_json(run / "config.json")["config"]["study_id"]
     other_id = read_json(other / "config.json")["config"]["study_id"]
-    mine_dir = run / "cross_labels" / other_id
+    layouts = [(other / "cross_labels" / run_id, run / "labels"),
+               (run / "cross_labels" / other_id, other / "labels")]
+    scored_dir, own_dir = next(((s, o) for s, o in layouts if s.exists()), layouts[0])
     pairs = []
-    for path in sorted(mine_dir.glob("*.json")) if mine_dir.exists() else []:
-        theirs_path = other / "labels" / path.name
-        if not theirs_path.exists():
+    for path in sorted(scored_dir.glob("*.json")) if scored_dir.exists() else []:
+        own_path = own_dir / path.name
+        if not own_path.exists():
             continue
-        mine = {r["evidence_id"]: r["aev_single"] for r in read_json(path)["items"]}
-        theirs = {r["evidence_id"]: r["aev_single"] for r in read_json(theirs_path)["items"]}
-        for key, value in mine.items():
-            if value is not None and theirs.get(key) is not None:
-                pairs.append((value, theirs[key]))
+        scored = {r["evidence_id"]: r["aev_single"] for r in read_json(path)["items"]}
+        own = {r["evidence_id"]: r["aev_single"] for r in read_json(own_path)["items"]}
+        for key, value in own.items():
+            if value is not None and scored.get(key) is not None:
+                pairs.append((value, scored[key]))
     rho = safe_spearman([p[0] for p in pairs], [p[1] for p in pairs])
-    return {"n_pairs": len(pairs), "spearman": rho}
+    return {"n_pairs": len(pairs), "spearman": rho, "source": str(scored_dir),
+            "points": [[float(a), float(b)] for a, b in pairs]}
 
 
 def _f2p_fraction(grade: dict) -> float | None:
@@ -129,6 +155,7 @@ def rq2(run: Path, repos: dict[str, str], n_boot: int) -> dict:
             f2p[(r["checkpoint_key"], r["arm"])].append(frac)
         by_seed[(r["checkpoint_key"], r["arm"], r["seed"])] = resolved
     ll, ro, ro_f2p, ll_f2p, cl, cl_f2p = [], [], [], [], [], []
+    points = []
     for key, candidate in plan.items():
         if (key, "NONE") not in outcome:
             continue
@@ -146,10 +173,14 @@ def rq2(run: Path, repos: dict[str, str], n_boot: int) -> dict:
             ll.append(value)
             ro.append(float(np.mean(outcome[(key, arm)]) - base))
             cl.append(task)
+            point = {"checkpoint": key, "arm": arm, "aev_ll": float(value),
+                     "d_resolved": ro[-1], "d_f2p": None}
             if base_f2p is not None and f2p.get((key, arm)):
                 ll_f2p.append(value)
                 ro_f2p.append(float(np.mean(f2p[(key, arm)]) - base_f2p))
                 cl_f2p.append(task)
+                point["d_f2p"] = ro_f2p[-1]
+            points.append(point)
 
     def rho_ci(x, y, clusters):
         if safe_spearman(x, y) is None:
@@ -175,6 +206,7 @@ def rq2(run: Path, repos: dict[str, str], n_boot: int) -> dict:
         "n_pairs_ll_f2p": len(ll_f2p),
         "top_vs_bottom": paired_contrast(top, bottom, clusters, n_boot) if top else None,
         "terminations_by_arm": {a: dict(t) for a, t in terminations.items()},
+        "points": points,
     }
 
 
@@ -303,7 +335,11 @@ def render_markdown(report: dict) -> str:
     harm = r1["harm_rate_H1a"]
     lines += [f"- Items labelled: {r1['n_items']}",
               f"- Harm rate (AEV ≤ 0): {_fmt(harm['rate'])} CI {_fmt(harm['ci95'])}",
-              f"- Non-monotone checkpoints: {_fmt(r1['non_monotone_share_H1b'])}",
+              f"- Non-monotone (H1b; best = proper non-empty subset, >= 2 families): "
+              f"{_fmt(r1['non_monotone_H1b']['rate'])} CI {_fmt(r1['non_monotone_H1b']['ci95'])} "
+              f"of {r1['non_monotone_H1b']['n']} (best empty: "
+              f"{r1['non_monotone_H1b']['best_empty']}, best all: "
+              f"{r1['non_monotone_H1b']['best_all']})",
               f"- Mean interaction: {_fmt(r1['mean_interaction'])}", "",
               "| Family | n | mean AEV | harm rate | mean Shapley |", "|---|---|---|---|---|"]
     for family, row in r1["by_family"].items():
