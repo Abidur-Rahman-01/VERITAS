@@ -100,32 +100,64 @@ def cross_actor(run: Path, other: Path) -> dict:
     return {"n_pairs": len(pairs), "spearman": rho}
 
 
+def _f2p_fraction(grade: dict) -> float | None:
+    """Share of the task's FAIL_TO_PASS tests that pass: a continuous repair outcome."""
+    f2p = grade.get("fail_to_pass") or {}
+    return float(np.mean([v == "PASSED" for v in f2p.values()])) if f2p else None
+
+
 def rq2(run: Path, repos: dict[str, str], n_boot: int) -> dict:
-    rows = [r for r in _rows(run / "validate.jsonl")
-            if r["grade"]["status"] in ("resolved", "unresolved")]
+    """H2: does AEV_LL agree with causal rollouts? Primary outcome: change in resolved rate vs
+    the NONE arm at the same checkpoint. Secondary (pre-declared, more sensitive at small n):
+    change in the FAIL_TO_PASS pass fraction. Intervals resample whole tasks, because the arms
+    of one checkpoint share its NONE baseline."""
+    all_rows = _rows(run / "validate.jsonl")
+    terminations: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for r in all_rows:
+        terminations[r["arm"]][r.get("termination", "unknown")] += 1
+    rows = [r for r in all_rows if r["grade"]["status"] in ("resolved", "unresolved")]
     if not rows:
-        return {"n_branches": 0}
+        return {"n_branches": 0, "terminations_by_arm": {}}
     plan = {c["key"]: c for c in read_json(run / "validate_plan.json")}
-    outcome = defaultdict(list)
+    outcome, f2p = defaultdict(list), defaultdict(list)
     by_seed = {}
     for r in rows:
         resolved = int(r["grade"]["status"] == "resolved")
         outcome[(r["checkpoint_key"], r["arm"])].append(resolved)
+        frac = _f2p_fraction(r["grade"])
+        if frac is not None:
+            f2p[(r["checkpoint_key"], r["arm"])].append(frac)
         by_seed[(r["checkpoint_key"], r["arm"], r["seed"])] = resolved
-    ll, ro = [], []
+    ll, ro, ro_f2p, ll_f2p, cl, cl_f2p = [], [], [], [], [], []
     for key, candidate in plan.items():
         if (key, "NONE") not in outcome:
             continue
         base = np.mean(outcome[(key, "NONE")])
+        base_f2p = np.mean(f2p[(key, "NONE")]) if f2p.get((key, "NONE")) else None
         label = read_json(run / "labels" / f"{key}.json")
         full = next((r["aev_ll"] for r in label["rows"]
                      if r["kind"] == "family_subset" and r["key"] == label["families"]), None)
         estimates = {"TOP": candidate["top"]["aev_single"],
                      "BOTTOM": candidate["bottom"]["aev_single"], "ALL": full}
+        task = key.rsplit("__", 2)[0]
         for arm, value in estimates.items():
-            if (key, arm) in outcome and value is not None:
-                ll.append(value)
-                ro.append(float(np.mean(outcome[(key, arm)]) - base))
+            if (key, arm) not in outcome or value is None:
+                continue
+            ll.append(value)
+            ro.append(float(np.mean(outcome[(key, arm)]) - base))
+            cl.append(task)
+            if base_f2p is not None and f2p.get((key, arm)):
+                ll_f2p.append(value)
+                ro_f2p.append(float(np.mean(f2p[(key, arm)]) - base_f2p))
+                cl_f2p.append(task)
+
+    def rho_ci(x, y, clusters):
+        if safe_spearman(x, y) is None:
+            return None
+        x, y = np.asarray(x), np.asarray(y)
+        lo, hi = cluster_bootstrap(clusters, lambda idx: safe_spearman(x[idx], y[idx]), n_boot)
+        return None if np.isnan(lo) else [lo, hi]
+
     top, bottom, clusters = [], [], []
     for (key, arm, seed), value in by_seed.items():
         if arm == "TOP" and (key, "BOTTOM", seed) in by_seed:
@@ -134,8 +166,15 @@ def rq2(run: Path, repos: dict[str, str], n_boot: int) -> dict:
             clusters.append(repos[key.rsplit("__", 2)[0]])
     return {
         "n_branches": len(rows), "n_pairs_ll_ro": len(ll),
+        "n_checkpoints": len({c for c in plan if (c, "NONE") in outcome}),
         "spearman_ll_ro_H2": safe_spearman(ll, ro),
+        "spearman_ll_ro_H2_ci95": rho_ci(ll, ro, cl),
+        "share_ro_zero": float(np.mean(np.asarray(ro) == 0)) if ro else None,
+        "spearman_ll_f2p": safe_spearman(ll_f2p, ro_f2p),
+        "spearman_ll_f2p_ci95": rho_ci(ll_f2p, ro_f2p, cl_f2p),
+        "n_pairs_ll_f2p": len(ll_f2p),
         "top_vs_bottom": paired_contrast(top, bottom, clusters, n_boot) if top else None,
+        "terminations_by_arm": {a: dict(t) for a, t in terminations.items()},
     }
 
 
@@ -276,8 +315,14 @@ def render_markdown(report: dict) -> str:
                      f"(n={result['n_pairs']})")
     r2 = report["RQ2"]
     lines += ["", "## RQ2 Validity", "",
-              f"- Branches: {r2.get('n_branches', 0)}; Spearman(AEV_LL, AEV_RO): "
-              f"{_fmt(r2.get('spearman_ll_ro_H2'))}"]
+              f"- Branches: {r2.get('n_branches', 0)} on {r2.get('n_checkpoints', 0)} checkpoints; "
+              f"Spearman(AEV_LL, ΔResolved): {_fmt(r2.get('spearman_ll_ro_H2'))} "
+              f"CI {_fmt(r2.get('spearman_ll_ro_H2_ci95'))} "
+              f"(share of zero ΔResolved: {_fmt(r2.get('share_ro_zero'))})",
+              f"- Secondary: Spearman(AEV_LL, ΔF2P pass fraction): "
+              f"{_fmt(r2.get('spearman_ll_f2p'))} CI {_fmt(r2.get('spearman_ll_f2p_ci95'))} "
+              f"(n={r2.get('n_pairs_ll_f2p', 0)})",
+              f"- Terminations by arm: {r2.get('terminations_by_arm', {})}"]
     if r2.get("top_vs_bottom"):
         t = r2["top_vs_bottom"]
         lines.append(f"- Top − bottom resolution: {_fmt(t['difference'])} CI {_fmt(t['ci95'])}, "

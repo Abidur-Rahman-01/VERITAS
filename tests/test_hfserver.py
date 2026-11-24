@@ -91,3 +91,14 @@ def test_generate_is_seeded(model):
     a, b = model.generate(request), model.generate(request)
     assert a["text"] == b["text"] and a["completion_tokens"] <= 8
     assert a["mean_logprob"] is None or a["mean_logprob"] <= 0
+
+
+def test_generate_with_prefix_continues_the_reply(model):
+    messages = [{"role": "user", "content": "Reply with JSON."}]
+    base = {"messages": messages, "tools": None, "seed": 1, "temperature": 0.0, "top_p": 1.0,
+            "max_new_tokens": 4}
+    out = model.generate({**base, "prefix": "{"})
+    assert out["text"].startswith("{")
+    expected = len(model.encode(model.render(messages, None, True) + "{"))
+    assert out["prompt_tokens"] == expected
+    assert model.generate(base)["prompt_tokens"] < expected

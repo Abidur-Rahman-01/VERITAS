@@ -73,6 +73,61 @@ def test_study_dataset_if_fetched():
     assert all(t.image.startswith("docker.io/swerebenchv2/") for t in tasks)
 
 
+def test_swe_bench_lite_dataset_if_fetched():
+    """After `veritas fetch-data --config configs/swe_bench_lite.yaml`, all 300 tasks load."""
+    from pathlib import Path
+
+    from veritas.config import load_config
+    from veritas.swebench_eval import PARSERS
+
+    data = load_config("configs/swe_bench_lite.yaml").data
+    if not Path(data.dataset_path).exists():
+        pytest.skip("dataset not fetched (veritas fetch-data --config configs/swe_bench_lite.yaml)")
+    tasks, summary = load_tasks(data)
+    assert summary["eligible"] == 300 and summary["excluded"] == {}
+    assert len({t.instance_id for t in tasks}) == 300
+    assert len({t.image for t in tasks}) == 300
+    assert all(t.image.startswith("swebench/sweb.eval.x86_64.") for t in tasks)
+    assert all(t.eval_script and t.log_parser in PARSERS for t in tasks)
+
+
+def test_swebench_eval_parsers_and_script_prep():
+    from veritas.swebench_eval import (
+        END_TEST_OUTPUT,
+        START_TEST_OUTPUT,
+        TEST_EXIT_CODE,
+        prepare_eval_script,
+        status_map_from_log,
+        test_maintained,
+        test_passed,
+    )
+
+    script = f"git diff abc123\n{START_TEST_OUTPUT}\nrun_tests\n{END_TEST_OUTPUT}\n"
+    prepped = prepare_eval_script(script, "abc123")
+    assert "git diff HEAD" in prepped and TEST_EXIT_CODE in prepped
+    django_log = (
+        f"{START_TEST_OUTPUT}\n"
+        "test_foo (app.tests.MyTest) ... ok\n"
+        "test_bar (app.tests.MyTest) ... FAIL\n"
+        "test_skip (app.tests.MyTest) ... skipped 'reason'\n"
+        f"{END_TEST_OUTPUT}\n{TEST_EXIT_CODE}: 1\n"
+    )
+    sm, valid = status_map_from_log(django_log, "parse_log_django")
+    assert valid
+    assert test_passed("test_foo (app.tests.MyTest)", sm)
+    assert not test_passed("test_bar (app.tests.MyTest)", sm)
+    assert test_maintained("test_skip (app.tests.MyTest)", sm)
+    sympy_log = (
+        f"{START_TEST_OUTPUT}\n"
+        "test_ccode_Relational ok\n"
+        "test_ccode_bad F\n"
+        f"{END_TEST_OUTPUT}\n{TEST_EXIT_CODE}: 1\n"
+    )
+    sm2, valid2 = status_map_from_log(sympy_log, "parse_log_sympy")
+    assert valid2 and test_passed("test_ccode_Relational", sm2)
+    assert not test_passed("test_ccode_bad", sm2)
+
+
 def test_parse_tool_calls_formats():
     tagged = 'x <tool_call>{"name": "finish", "arguments": {}}</tool_call>'
     assert parse_tool_calls(tagged).calls[0].name == "finish"

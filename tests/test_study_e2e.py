@@ -63,6 +63,13 @@ def test_full_study_pipeline(tmp_path, dataset, fake_backend):
 
     result = analyze(study.dir, cfg)
     assert result["RQ1"]["n_items"] > 0
+    # RQ2 carries an interval on rho, a continuous secondary outcome (FAIL_TO_PASS pass fraction)
+    # and per-arm termination counts (wall-clock caps must not differ by arm).
+    r2 = result["RQ2"]
+    assert r2["n_branches"] > 0
+    assert {"spearman_ll_ro_H2_ci95", "spearman_ll_f2p", "spearman_ll_f2p_ci95",
+            "terminations_by_arm"} <= set(r2)
+    assert set(r2["terminations_by_arm"]) <= {"NONE", "TOP", "BOTTOM", "ALL"}
     assert result["RQ4"]["n_blocks"] > 0
     assert (study.dir / "analysis" / "report.md").read_text().startswith("# VERITAS report")
     Ledger(study.dir / "ledger.jsonl").verify()

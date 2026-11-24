@@ -107,3 +107,56 @@ def truncate_middle(text: str, limit: int) -> str:
     keep = max(0, limit - len(marker))
     head = keep // 2
     return text[:head] + marker + text[len(text) - (keep - head):]
+
+
+def repair_torn_tail(path: str | Path) -> Path | None:
+    """If a power cut left the last line of a JSONL file incomplete, move that line to
+    ``<name>.torn-<time>`` and truncate it away; the unit it belonged to was never recorded as
+    done, so it simply runs again. Returns the backup path, or None if the file was intact."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    data = path.read_bytes()
+    if not data:
+        return None
+    cut = data.rstrip(b"\n").rfind(b"\n") + 1  # start of the last non-empty line
+    last = data[cut:]
+    try:
+        json.loads(last.decode("utf-8"))
+        if data.endswith(b"\n"):
+            return None
+        intact = True
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        intact = False
+    if intact:  # complete JSON without its newline: just terminate the line
+        with open(path, "ab") as handle:
+            handle.write(b"\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        return None
+    backup = path.with_name(f"{path.name}.torn-{datetime.now(timezone.utc):%Y%m%dT%H%M%S}")
+    backup.write_bytes(last)
+    with open(path, "r+b") as handle:
+        handle.truncate(cut)
+        handle.flush()
+        os.fsync(handle.fileno())
+    return backup
+
+
+def atomic_write_npz(path: str | Path, **arrays) -> None:
+    """``np.savez_compressed`` to a temporary file, fsync, then rename into place."""
+    import numpy as np
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", suffix=".npz", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            np.savez_compressed(handle, **arrays)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise

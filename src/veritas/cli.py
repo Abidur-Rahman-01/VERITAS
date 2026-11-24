@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
                        help="parallel units (sandbox work overlaps; the model server serialises)")
         if name == "split":
             p.add_argument("--reuse-split", help="split.json of another study (same repositories)")
+            p.add_argument("--extend", action="store_true",
+                           help="keep this study's assignment; place only new repositories")
+        if name == "validate-gold":
+            p.add_argument("--retry-infrastructure", action="store_true",
+                           help="regrade only tasks whose latest grade is an infrastructure error")
         if name == "analyze":
             p.add_argument("--other", nargs="*", default=[],
                            help="run directories of other actors whose checkpoints this study "
@@ -77,9 +82,9 @@ def main(argv: list[str] | None = None) -> int:
     study = Study(cfg, workers=getattr(args, "workers", 1))
     handlers = {
         "prepare": study.prepare,
-        "validate-gold": study.validate_gold,
+        "validate-gold": lambda: study.validate_gold(args.retry_infrastructure),
         "screen": study.screen,
-        "split": lambda: study.make_split(args.reuse_split),
+        "split": lambda: study.make_split(args.reuse_split, args.extend),
         "collect": study.collect,
         "label": study.label,
         "validate": study.validate,

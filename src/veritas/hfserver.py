@@ -63,6 +63,10 @@ class HFModel:
         self.torch = torch
         self.cfg = cfg
         self.tokenizer = AutoTokenizer.from_pretrained(cfg.model_path)
+        if cfg.chat_template_path:
+            from pathlib import Path
+
+            self.tokenizer.chat_template = Path(cfg.chat_template_path).read_text(encoding="utf-8")
         kwargs = {}
         if cfg.quantization == "bnb4":
             from transformers import BitsAndBytesConfig
@@ -71,6 +75,16 @@ class HFModel:
                 load_in_4bit=True, bnb_4bit_quant_type="nf4",
                 bnb_4bit_compute_dtype=getattr(torch, cfg.dtype),
             )
+        elif cfg.quantization == "bnb8":
+            from transformers import BitsAndBytesConfig
+
+            kwargs["quantization_config"] = BitsAndBytesConfig(load_in_8bit=True)
+        elif cfg.quantization == "fp8":
+            # Fine-grained (block-wise) FP8 weights, quantized on load; needs compute capability
+            # >= 8.9 (Ada/Hopper/Blackwell).
+            from transformers import FineGrainedFP8Config
+
+            kwargs["quantization_config"] = FineGrainedFP8Config()
         self.model = AutoModelForCausalLM.from_pretrained(
             cfg.model_path,
             torch_dtype=getattr(torch, cfg.dtype),
@@ -111,7 +125,9 @@ class HFModel:
     # --- generation --------------------------------------------------------------------------
     def generate(self, req: dict) -> dict:
         torch = self.torch
-        prompt = self.render(req["messages"], req.get("tools"), True)
+        prefix = str(req.get("prefix") or "")
+        # The reply is forced to start with ``prefix``; the returned text includes it.
+        prompt = self.render(req["messages"], req.get("tools"), True) + prefix
         ids = self.encode(prompt)
         max_new = int(req["max_new_tokens"])
         if len(ids) + max_new > self.cfg.max_context_tokens:
@@ -143,7 +159,7 @@ class HFModel:
         for marker in EOS_TEXT:
             text = text.replace(marker, "")
         return {
-            "text": text, "prompt_tokens": len(ids), "completion_tokens": len(new_ids),
+            "text": prefix + text, "prompt_tokens": len(ids), "completion_tokens": len(new_ids),
             "mean_logprob": sum(logprobs) / len(logprobs) if logprobs else None,
             "min_logprob": min(logprobs) if logprobs else None,
             "mean_entropy": sum(entropies) / len(entropies) if entropies else None,
@@ -160,18 +176,21 @@ class HFModel:
         cache = DynamicCache()
         if length > 0:
             with torch.inference_mode():
+                # Only the KV cache is needed: keep one logit row, not prefix x vocab.
                 self.model(
                     torch.tensor([sequences[0][:length]], device=self.device),
-                    past_key_values=cache, use_cache=True,
+                    past_key_values=cache, use_cache=True, logits_to_keep=1,
                 )
         return length, cache
 
-    def _forward_suffix(self, cache, prefix_len: int, suffix: list[int], hidden: bool):
+    def _forward_suffix(self, cache, prefix_len: int, suffix: list[int], hidden: bool,
+                        logits_to_keep: int = 0):
         torch = self.torch
         with torch.inference_mode():
             out = self.model(
                 torch.tensor([suffix], device=self.device),
                 past_key_values=cache, use_cache=True, output_hidden_states=hidden,
+                logits_to_keep=logits_to_keep,
                 cache_position=torch.arange(
                     prefix_len, prefix_len + len(suffix), device=self.device
                 ),
@@ -233,7 +252,8 @@ class HFModel:
             if bad:
                 results.append({"hidden": [], "n_prompt_tokens": len(ids), "error": "context"})
                 continue
-            out = self._forward_suffix(cache, prefix_len, ids[prefix_len:], hidden=True)
+            out = self._forward_suffix(cache, prefix_len, ids[prefix_len:], hidden=True,
+                                       logits_to_keep=1)
             vectors = [
                 out.hidden_states[layer][0, -1].float().cpu().tolist()
                 for layer in self.feature_layers

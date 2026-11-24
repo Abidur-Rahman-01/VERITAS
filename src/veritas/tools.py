@@ -96,22 +96,16 @@ _TAGGED = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.DOTALL)
 _FENCED = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
 # Qwen3-Coder format: <function=NAME><parameter=KEY>\nVALUE\n</parameter>...</function>
 _XML_FUNCTION = re.compile(r"^<function=([^>\s]+)>(.*?)</function>$", re.DOTALL)
-_XML_PARAMETER = re.compile(r"<parameter=([^>\s]+)>(.*?)</parameter>", re.DOTALL)
+_BARE_FUNCTION = re.compile(r"(<function=[^>\s]+>.*?</function>)", re.DOTALL)
+# A value ends at </parameter>, or at the next <parameter= when the model omits the close tag.
+_XML_PARAMETER = re.compile(
+    r"<parameter=([^>\s]+)>(.*?)(?:</parameter>|(?=<parameter=)|$)", re.DOTALL
+)
 _SCHEMAS = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in TOOLS}
+_EDITOR_COMMANDS = set(_SCHEMAS["str_replace_editor"]["command"]["enum"]) | {"undo_edit"}
 
 
-def _xml_call(block: str) -> dict:
-    """Parse one Qwen3-Coder XML tool call into {"name", "arguments"}.
-
-    Values are raw text; the template wraps each in exactly one leading and trailing newline,
-    which are removed (inner whitespace is significant for ``old_str``). Integer and array
-    parameters are converted using the tool schema, as Qwen's reference parser does.
-    """
-    match = _XML_FUNCTION.match(block)
-    if not match:
-        raise ValueError("malformed <function=...> block")
-    name, body = match.group(1), match.group(2)
-    schema = _SCHEMAS.get(name, {})
+def _xml_params(body: str, schema: dict) -> dict:
     arguments: dict = {}
     for key, raw in _XML_PARAMETER.findall(body):
         value = raw[1:] if raw.startswith("\n") else raw
@@ -120,10 +114,44 @@ def _xml_call(block: str) -> dict:
         if kind == "integer":
             arguments[key] = int(value.strip())
         elif kind == "array":
-            arguments[key] = json.loads(value)
+            text = value.strip()
+            # Accept "460, 490" as well as "[460, 490]".
+            arguments[key] = json.loads(text if text.startswith("[") else f"[{text}]")
         else:
             arguments[key] = value
-    return {"name": name, "arguments": arguments}
+    return arguments
+
+
+def _infer_tool(body: str) -> str:
+    """Tool name for a parameter block whose <function=NAME> line is missing: a ``path`` means the
+    editor; a lone ``command`` that is not an editor sub-command means bash."""
+    keys = {k for k, _ in _XML_PARAMETER.findall(body)}
+    if "path" in keys:
+        return "str_replace_editor"
+    if keys == {"command"}:
+        value = _XML_PARAMETER.findall(body)[0][1].strip()
+        if value not in _EDITOR_COMMANDS:
+            return "execute_bash"
+    raise ValueError("tool call without a function name")
+
+
+def _xml_call(block: str) -> dict:
+    """Parse one Qwen3-Coder XML tool call into {"name", "arguments"}.
+
+    Values are raw text; the template wraps each in exactly one leading and trailing newline,
+    which are removed (inner whitespace is significant for ``old_str``). Integer and array
+    parameters are converted using the tool schema, as Qwen's reference parser does. A block
+    with parameters but no ``<function=NAME>`` gets its name from ``_infer_tool``.
+    """
+    match = _XML_FUNCTION.match(block)
+    if match:
+        name, body = match.group(1), match.group(2)
+    elif block.startswith("<parameter="):
+        body = re.sub(r"</function>\s*$", "", block)
+        name = _infer_tool(body)
+    else:
+        raise ValueError("malformed <function=...> block")
+    return {"name": name, "arguments": _xml_params(body, _SCHEMAS.get(name, {}))}
 
 
 def _coerce(obj) -> ToolCall:
@@ -144,14 +172,27 @@ def _coerce(obj) -> ToolCall:
     return ToolCall(name=name, arguments=args)
 
 
+def _candidate_blocks(text: str) -> list[str]:
+    """``<tool_call>`` blocks plus bare ``<function=...>`` blocks outside them, in text order;
+    fenced JSON only when neither occurs."""
+    tagged = [(m.start(), m.end(), m.group(1)) for m in _TAGGED.finditer(text)]
+    bare = [(m.start(), m.group(1).strip()) for m in _BARE_FUNCTION.finditer(text)
+            if not any(a <= m.start() < b for a, b, _ in tagged)]
+    blocks = sorted([(a, blk) for a, _, blk in tagged] + bare)
+    return [blk for _, blk in blocks] or _FENCED.findall(text)
+
+
 def parse_tool_calls(text: str) -> ParseResult:
     """Extract tool calls from raw model text: ``<tool_call>`` tags holding JSON (Qwen3, Hermes)
-    or ``<function=...>`` XML (Qwen3-Coder), else fenced JSON."""
+    or ``<function=...>`` XML (Qwen3-Coder), bare ``<function=...>`` blocks (the model sometimes
+    omits the open tag), else fenced JSON. Calls are in text order; the agent uses the first."""
     result = ParseResult()
-    blocks = _TAGGED.findall(text) or _FENCED.findall(text)
-    for block in blocks:
+    for block in _candidate_blocks(text):
         try:
-            raw = _xml_call(block) if block.startswith("<function=") else json.loads(block)
+            if block.startswith("<function=") or block.startswith("<parameter="):
+                raw = _xml_call(block)
+            else:
+                raw = json.loads(block)
             result.calls.append(_coerce(raw))
         except (ValueError, json.JSONDecodeError) as exc:
             result.errors.append(f"could not parse tool call: {exc}")

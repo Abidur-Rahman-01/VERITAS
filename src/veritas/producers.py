@@ -18,6 +18,7 @@ from .backend import Backend
 from .config import CostConfig, EvidenceConfig
 from .evidence import EvidenceItem
 from .sandbox import Sandbox
+from .swebench_eval import parse_log_django, parse_log_sympy
 from .tasks import is_test_path, patch_files
 from .util import sha256_text, truncate_middle
 
@@ -222,8 +223,44 @@ class Producers:
         command = f"python -m pytest -rA -q -p no:cacheprovider {extra} {quoted}"
         result = self.sandbox.exec(command, timeout=self.cfg.test_timeout_seconds)
         outcomes, messages = parse_summary(result.output)
+        if not outcomes and "No module named pytest" in result.output:
+            alt = self._run_fallback_tests(targets)
+            if alt is not None:
+                return alt
         return TestRun(command, result.exit_code, result.output, result.seconds, outcomes,
                        messages)
+
+    def _run_fallback_tests(self, targets: list[str]) -> TestRun | None:
+        if self.sandbox.read_file("tests/runtests.py") is not None:
+            labels = []
+            for t in targets:
+                rel = t[6:] if t.startswith("tests/") else t
+                if rel.endswith(".py"):
+                    rel = rel[:-3]
+                label = rel.replace("/", ".").strip(".")
+                if label and label not in labels:
+                    labels.append(label)
+            if not labels:
+                return None
+            quoted = " ".join(shlex.quote(x) for x in labels)
+            command = (
+                "python ./tests/runtests.py --verbosity 2 --settings=test_sqlite "
+                f"--parallel 1 {quoted}"
+            )
+            result = self.sandbox.exec(command, timeout=self.cfg.test_timeout_seconds)
+            raw = parse_log_django(result.output)
+            f0 = targets[0]
+            outcomes = {f"{f0}::{k}": v for k, v in raw.items()}
+            return TestRun(command, result.exit_code, result.output, result.seconds, outcomes, {})
+        if self.sandbox.read_file("bin/test") is not None:
+            quoted = " ".join(shlex.quote(t) for t in targets)
+            command = f"python bin/test -C --verbose {quoted}"
+            result = self.sandbox.exec(command, timeout=self.cfg.test_timeout_seconds)
+            raw = parse_log_sympy(result.output)
+            f0 = targets[0]
+            outcomes = {f"{f0}::{k}": v for k, v in raw.items()}
+            return TestRun(command, result.exit_code, result.output, result.seconds, outcomes, {})
+        return None
 
     # --- producers ---------------------------------------------------------------------------
     def produce(self, ctx: ProducerContext) -> ProducerOutput:
@@ -405,7 +442,7 @@ class Producers:
         ]
         gen = self.backend.generate(
             messages, None, seed=ctx.seed, temperature=0.0,
-            max_new_tokens=self.cfg.producer_max_new_tokens,
+            max_new_tokens=self.cfg.producer_max_new_tokens, prefix=self.cfg.producer_prefix,
         )
         return extract_json(gen.text), gen.prompt_tokens + gen.completion_tokens
 

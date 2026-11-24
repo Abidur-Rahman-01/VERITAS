@@ -1,0 +1,102 @@
+# 3-day study, cross-actor scorer (H1c): Qwen2.5-Coder-14B-Instruct (4-bit NF4) re-scores the
+# checkpoints of actor1-lite3d-nf4xml-v1 (`veritas cross-label --source runs/actor1-lite3d-nf4xml-v1`).
+# It runs no rollouts of its own. It uses its own (native Hermes JSON) chat template: value is
+# measured for this actor as it would be deployed. Label and evidence settings match actor 1.
+# Qwen3-8B (same base as SWE-Lego) was the intended second scorer; the network was ~8 KB/s on
+# 2026-11-22, so its 16 GB download could not finish.
+study_id: actor2-qwen25coder14b-lite3d-v1
+root: runs
+
+backend:
+  kind: hf_server
+  base_url: http://127.0.0.1:8765
+  model: actor2
+  temperature: 0.7
+  top_p: 0.95
+  max_new_tokens: 768
+
+server:
+  # Qwen/Qwen2.5-Coder-14B-Instruct @ aedcc2d42b622764e023cf882b6652e646b95671 (Apache-2.0),
+  # served in 4-bit NF4 (~10 GB incl. bf16 embeddings). A GGUF Q5_K_M file cannot be used: the
+  # HF server needs transformers weights for teacher-forced scoring and hidden states, and
+  # transformers dequantises GGUF to bf16 (~29 GB).
+  model_path: /home/user/models/Qwen2.5-Coder-14B-Instruct
+  dtype: bfloat16
+  quantization: bnb4
+  device: cuda
+  attn_implementation: sdpa
+  max_context_tokens: 16384
+  feature_layer_fractions: [0.25, 0.5, 0.75]
+  host: 127.0.0.1
+  port: 8765
+  chat_template_kwargs: {}
+
+sandbox:
+  kind: docker
+  workdir: /testbed
+  memory: 8g
+  cpus: 2
+  command_timeout_seconds: 180
+  grade_timeout_seconds: 1800
+  keep_snapshots: true
+
+agent:
+  max_steps: 25
+  max_checkpoints: 2
+  max_observation_chars: 6000
+  credit_cap: 400
+  wall_seconds: 1500
+
+evidence:
+  families: [F1, F2, F3, F4, F5, F6]
+  test_timeout_seconds: 300
+  max_items_per_family: 2
+  max_item_chars: 1500
+  packet_token_cap: 1500
+  producer_max_new_tokens: 400
+  producer_prefix: "{"   # same as actor 1 v2; cross-label does not run producers
+
+cost:
+  per_token: 0.002
+  per_sandbox_second: 0.05
+
+data:
+  dataset_path: data/raw/swe_bench_lite.jsonl
+  source: swe_bench_lite
+  hf_dataset: SWE-bench/SWE-bench_Lite
+  hf_revision: b0dde1093fe417d83b7184254edf8199c1f0dff5
+  hf_split: test
+  created_after: null
+  require_pytest_parser: false
+  max_patch_files: null
+  exclude_ids_path: null
+  exclude_hf_datasets: []
+  max_tasks: null
+
+split: {train: 0.90, dev: 0.10, confirm: 0.0, salt: veritas-v2-split}
+screen: {seeds: [], min_successes: 0, max_successes: 0}
+collect_seeds: [10]
+label: {reference_format: edit, reference_set: all_passing, normalize_per_token: true, item_level: true}
+validate: {n_checkpoints: 30, seeds_per_arm: 2, seed_base: 1000}
+
+probe:
+  models: [logistic, mlp, gbt]
+  feature_sets: [item, logprob, hidden, full, full_no_state, no_hidden, item_state]
+  folds: 5
+  gate_model: logistic
+  gate_features: full
+  maniple_model: gbt
+  maniple_features: item_state
+  positive_threshold: 0.0
+  tau_grid: [-0.05, 0.0, 0.05]
+  cv_groups: task
+
+confirm:
+  seeds: [20, 21, 22]
+  arms: [NONE, RESAMPLE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED]
+  primary: [GATE, ALL]
+  secondary: [[GATE, FIX], [GATE, MANIPLE], [GATE, QUALITY], [GATE, RESAMPLE]]
+  gate_threshold: 0.0
+  quality_threshold: 0.6
+  regression_margin: 0.02
+  bootstrap_samples: 5000

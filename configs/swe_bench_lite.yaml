@@ -1,0 +1,97 @@
+# SWE-bench Lite full 300-task configuration (actor 1: SWE-Lego-Qwen3-8B).
+# Uses the official SWE-bench/SWE-bench_Lite dataset (300 instances, each with its prebuilt
+# Docker image `swebench/sweb.eval.x86_64.<instance_id>:latest`, official eval_script, and
+# log_parser). Filters are relaxed so all 300 tasks and 300 images are included.
+study_id: actor1-swebenchlite-bnb8-v1
+root: runs
+
+backend:
+  kind: hf_server
+  base_url: http://127.0.0.1:8765
+  model: actor1
+  temperature: 0.7
+  top_p: 0.95
+  max_new_tokens: 1024
+
+server:
+  # Lego-X/SWE-Lego-Qwen3-8B @ 00f37992485b78e9579a2674161d512781aee21e, served in 8-bit
+  # (LLM.int8): bf16 weights (16.4 GB) do not fit the 16 GB RTX 5080 this study runs on.
+  # Every phase (rollouts, labels, features) uses this same server and precision.
+  model_path: /home/user/models/SWE-Lego-Qwen3-8B
+  dtype: bfloat16
+  quantization: bnb8
+  device: cuda
+  attn_implementation: sdpa
+  max_context_tokens: 24576
+  feature_layer_fractions: [0.25, 0.5, 0.75]
+  host: 127.0.0.1
+  port: 8765
+  chat_template_kwargs: {enable_thinking: false}
+
+sandbox:
+  kind: docker
+  workdir: /testbed
+  memory: 8g
+  cpus: 2
+  command_timeout_seconds: 180
+  grade_timeout_seconds: 1800
+  keep_snapshots: true
+
+agent:
+  max_steps: 40
+  max_checkpoints: 3
+  max_observation_chars: 6000
+  credit_cap: 400
+  wall_seconds: 2400
+
+evidence:
+  families: [F1, F2, F3, F4, F5, F6, F7]
+  test_timeout_seconds: 300
+  max_items_per_family: 2
+  max_item_chars: 1500
+  packet_token_cap: 1500
+  producer_max_new_tokens: 400
+
+cost:
+  per_token: 0.002
+  per_sandbox_second: 0.05
+
+data:
+  dataset_path: data/raw/swe_bench_lite.jsonl
+  source: swe_bench_lite
+  hf_dataset: SWE-bench/SWE-bench_Lite
+  hf_revision: b0dde1093fe417d83b7184254edf8199c1f0dff5
+  hf_split: test
+  created_after: null
+  require_pytest_parser: false
+  max_patch_files: null
+  exclude_ids_path: null
+  exclude_hf_datasets: []
+  max_tasks: null
+
+split: {train: 0.45, dev: 0.10, confirm: 0.45, salt: veritas-v2-split}
+screen: {seeds: [0, 1, 2, 3], min_successes: 1, max_successes: 3}
+collect_seeds: [10, 11, 12]
+label: {reference_format: edit, reference_set: all_passing, normalize_per_token: true, item_level: true}
+validate: {n_checkpoints: 150, seeds_per_arm: 3, seed_base: 1000}
+
+probe:
+  models: [logistic, mlp, gbt]
+  feature_sets: [item, logprob, hidden, full, full_no_state, no_hidden, item_state]
+  folds: 5
+  gate_model: logistic
+  gate_features: full
+  maniple_model: gbt
+  maniple_features: item_state
+  positive_threshold: 0.0
+  tau_grid: [-0.05, 0.0, 0.05]
+
+confirm:
+  seeds: [20, 21, 22]
+  arms: [NONE, RESAMPLE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED]
+  primary: [GATE, ALL]
+  secondary: [[GATE, FIX], [GATE, MANIPLE], [GATE, QUALITY], [GATE, RESAMPLE]]
+  gate_threshold: 0.0
+  quality_threshold: 0.6
+  regression_margin: 0.02
+  bootstrap_samples: 5000

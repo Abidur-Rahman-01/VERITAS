@@ -62,7 +62,7 @@ class Backend(Protocol):
 
     def generate(
         self, messages: list[dict], tools: list[dict] | None, *, seed: int,
-        temperature: float | None = None, max_new_tokens: int | None = None,
+        temperature: float | None = None, max_new_tokens: int | None = None, prefix: str = "",
     ) -> Generation: ...
 
     def score(self, requests: list[ScoreRequest]) -> list[ScoreResult]: ...
@@ -104,8 +104,10 @@ class HTTPBackend:
             self._info = response.json()
         return self._info
 
-    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None):
+    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None,
+                 prefix=""):
         data = self._post("/generate", {
+            "prefix": prefix,
             "messages": messages, "tools": tools, "seed": seed,
             "temperature": self.cfg.temperature if temperature is None else temperature,
             "top_p": self.cfg.top_p,
@@ -147,7 +149,10 @@ class OpenAIBackend:
     def info(self) -> dict:
         return {"model": self.cfg.model, "backend": "openai", "base_url": self.cfg.base_url}
 
-    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None):
+    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None,
+                 prefix=""):
+        if prefix:
+            raise NotImplementedError("the OpenAI backend cannot prefill the reply")
         payload = {
             "model": self.cfg.model, "messages": messages, "seed": seed,
             "temperature": self.cfg.temperature if temperature is None else temperature,
@@ -205,13 +210,16 @@ class FakeBackend:
         self.hidden_dim = hidden_dim
         self.n_layers = n_layers
         self.calls = 0
+        self.last_prefix: str | None = None
 
     def info(self) -> dict:
         return {"model": "fake", "backend": "fake", "n_feature_layers": self.n_layers}
 
-    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None):
+    def generate(self, messages, tools, *, seed, temperature=None, max_new_tokens=None,
+                 prefix=""):
         self.calls += 1
-        text = self.policy(messages, seed)
+        self.last_prefix = prefix
+        text = prefix + self.policy(messages, seed)
         prompt = sum(self.count_tokens(str(m.get("content") or "")) for m in messages)
         return Generation(
             text=text, parsed=parse_tool_calls(text), prompt_tokens=prompt,

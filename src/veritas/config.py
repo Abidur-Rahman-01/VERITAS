@@ -48,9 +48,10 @@ class ServerConfig(Strict):
 
     model_path: str = ""
     dtype: Literal["bfloat16", "float16", "float32"] = "bfloat16"
-    # "bnb4" loads full-precision weights in 4-bit NF4 (bitsandbytes, CUDA only). Pre-quantised
-    # AWQ/GPTQ checkpoints need "none": their own quantization_config is applied on load.
-    quantization: Literal["none", "bnb4"] = "none"
+    # "bnb4" loads full-precision weights in 4-bit NF4 and "bnb8" in 8-bit LLM.int8 (bitsandbytes,
+    # CUDA only); bnb8 lets an 8B bf16 actor fit a 16 GB GPU. Pre-quantised AWQ/GPTQ checkpoints
+    # need "none": their own quantization_config is applied on load.
+    quantization: Literal["none", "bnb4", "bnb8", "fp8"] = "none"
     device: str = "cuda"
     attn_implementation: str = "sdpa"
     max_context_tokens: int = 24576
@@ -58,6 +59,9 @@ class ServerConfig(Strict):
     host: str = "127.0.0.1"
     port: int = 8765
     chat_template_kwargs: dict = Field(default_factory=dict)
+    # Optional Jinja chat template replacing the tokenizer's own (e.g. the tool-call format the
+    # actor was trained on). Relative paths resolve against the working directory.
+    chat_template_path: str | None = None
 
 
 class SandboxConfig(Strict):
@@ -94,6 +98,9 @@ class EvidenceConfig(Strict):
     max_item_chars: int = 1500
     packet_token_cap: int = 1500
     producer_max_new_tokens: int = 400
+    # Text the model-opinion producers (F5-F7) start the reply with, e.g. "{" to force a JSON
+    # object from an agent-tuned actor that otherwise writes prose. "" = no prefix.
+    producer_prefix: str = ""
 
     @model_validator(mode="after")
     def _known(self):
@@ -112,7 +119,9 @@ class CostConfig(Strict):
 
 class DataConfig(Strict):
     dataset_path: str = "data/raw/swe_rebench.jsonl"
-    source: Literal["swe_rebench", "swe_rebench_v2", "swe_verified"] = "swe_rebench"
+    source: Literal["swe_rebench", "swe_rebench_v2", "swe_verified", "swe_bench_lite"] = (
+        "swe_rebench"
+    )
     # Where `veritas fetch-data` downloads the dataset from (Hugging Face, pinned revision).
     hf_dataset: str = "nebius/SWE-rebench"
     hf_revision: str = "89cdfbab4ab1bd8f5a658bb212d1b63624f4f881"
@@ -122,7 +131,7 @@ class DataConfig(Strict):
     exclude_hf_datasets: list[str] = Field(default_factory=list)
     created_after: str | None = "2025-01-01"
     require_pytest_parser: bool = True
-    max_patch_files: int = 3
+    max_patch_files: int | None = 3
     exclude_ids_path: str | None = None
     max_tasks: int | None = None
     sample_salt: str = "veritas-v2"
@@ -185,6 +194,9 @@ class ProbeConfig(Strict):
         return self
     positive_threshold: float = 0.0
     random_state: int = 0
+    # CV groups: whole repositories (default) or whole tasks, for pools with too few
+    # repositories for a repository-disjoint split (e.g. SWE-bench Lite, 12 repositories).
+    cv_groups: Literal["repository", "task"] = "repository"
 
 
 class ConfirmConfig(Strict):
@@ -239,7 +251,12 @@ class StudyConfig(Strict):
         return Path(self.root) / self.study_id
 
     def digest(self) -> str:
-        return sha256_json(self.model_dump(mode="json", by_alias=True))
+        dump = self.model_dump(mode="json", by_alias=True)
+        # Added after runs existed: at its default (no prefix, the original behaviour) it is left
+        # out, so those runs keep their digest; any other value changes the digest.
+        if dump["evidence"].get("producer_prefix") == "":
+            del dump["evidence"]["producer_prefix"]
+        return sha256_json(dump)
 
 
 def load_config(path: str | Path) -> StudyConfig:

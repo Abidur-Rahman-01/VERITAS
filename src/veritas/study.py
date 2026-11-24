@@ -49,10 +49,11 @@ from .probe import Predictor, cross_validate, fit_artifact
 from .producers import Producers
 from .refset import read_base_files, source_paths
 from .sandbox import Sandbox, open_sandbox, restore_sandbox
-from .tasks import Task, load_tasks, split_by_repository
+from .tasks import Task, extend_split, load_tasks, split_by_repository
 from .util import (
     append_jsonl,
     atomic_write_json,
+    atomic_write_npz,
     read_json,
     read_jsonl,
     sha256_file,
@@ -64,6 +65,22 @@ from .util import (
 
 class StopAtCheckpoint(Exception):
     pass
+
+
+def round_robin_by_repo(keys: list[str], repo_of: Callable[[str], str]) -> list[str]:
+    """Interleave keys across repositories (each repository in a salted-hash order), so a run
+    stopped early still covers every repository in proportion."""
+    by_repo: dict[str, list[str]] = {}
+    for key in keys:
+        by_repo.setdefault(repo_of(key), []).append(key)
+    queues = [sorted(v, key=lambda k: stable_unit_interval("collect-order", k))
+              for _, v in sorted(by_repo.items())]
+    out: list[str] = []
+    while any(queues):
+        for queue in queues:
+            if queue:
+                out.append(queue.pop(0))
+    return out
 
 
 class FixedThenNone(Policy):
@@ -185,17 +202,34 @@ class Study:
         return manifest
 
     # --- phase 1b: gold validation ---------------------------------------------------------
-    def validate_gold(self) -> dict:
+    def validate_gold(self, retry_infrastructure: bool = False) -> dict:
+        """Grade every gold patch. With ``retry_infrastructure``, regrade only the tasks whose
+        latest grade is an infrastructure error (e.g. the image was not pulled yet); a task that
+        still fails stays open, so a later retry tries it again."""
+
         def work(task_id: str) -> dict:
             task = self.tasks[task_id]
             result = self.grade(task, task.gold_patch)
             self.append("gold.jsonl", {"task_id": task_id, "grade": result.to_json()})
+            if retry_infrastructure and result.status == "infrastructure_error":
+                raise RuntimeError(f"still an infrastructure error: {result.reason[:200]}")
             return {"status": result.status}
 
-        return self.units("gold", sorted(self.tasks), work)
+        if not retry_infrastructure:
+            return self.units("gold", sorted(self.tasks), work)
+        latest = self.gold_latest()
+        keys = sorted(t for t, status in latest.items() if status == "infrastructure_error")
+        return self.units("gold-retry", keys, work)
+
+    def gold_latest(self) -> dict[str, str]:
+        """Latest gold status per task (a retry supersedes an earlier infrastructure error)."""
+        latest: dict[str, str] = {}
+        for row in self.rows("gold.jsonl"):
+            latest[row["task_id"]] = row["grade"]["status"]
+        return latest
 
     def gold_valid(self) -> set[str]:
-        return {r["task_id"] for r in self.rows("gold.jsonl") if r["grade"]["status"] == "resolved"}
+        return {t for t, status in self.gold_latest().items() if status == "resolved"}
 
     # --- phase 2: screen -------------------------------------------------------------------
     def _bare_attempt(self, task: Task, seed: int) -> dict:
@@ -232,6 +266,9 @@ class Study:
         return self.units("screen", keys, work)
 
     def zpd_tasks(self) -> dict[str, int]:
+        if not self.cfg.screen.seeds:
+            # No screening: every gold-valid task is kept (labels use the gold patch reference).
+            return {t: 0 for t in sorted(self.gold_valid())}
         by_task: dict[str, list[dict]] = {}
         for row in self.rows("screen.jsonl"):
             by_task.setdefault(row["task_id"], []).append(row)
@@ -248,9 +285,20 @@ class Study:
         return keep
 
     # --- phase 3: split --------------------------------------------------------------------
-    def make_split(self, reuse_from: str | None = None) -> dict:
+    def make_split(self, reuse_from: str | None = None, extend: bool = False) -> dict:
+        """With ``extend``, keep this study's existing assignment and place only repositories that
+        are new (their tasks became valid later) with the same deficit rule, so no task that was
+        already collected or labelled changes split."""
         zpd = self.zpd_tasks()
-        if reuse_from:
+        if extend:
+            old = read_json(self.dir / "split.json")
+            repo_split = dict(old["repositories"])
+            counts = {}
+            for task_id in zpd:
+                counts[self.tasks[task_id].repo] = counts.get(self.tasks[task_id].repo, 0) + 1
+            repo_split = extend_split(repo_split, counts, self.cfg.split)
+            reuse_from = "extend"
+        elif reuse_from:
             source = read_json(Path(reuse_from))
             repo_split = source["repositories"]
         else:
@@ -299,8 +347,11 @@ class Study:
 
     def collect(self) -> dict:
         split = self.split()
-        keys = [f"{t}|{s}" for t, part in sorted(split.items()) if part in ("train", "dev")
-                for s in self.cfg.collect_seeds]
+        keys = round_robin_by_repo(
+            [f"{t}|{s}" for t, part in sorted(split.items()) if part in ("train", "dev")
+             for s in self.cfg.collect_seeds],
+            lambda key: self.tasks[key.rsplit("|", 1)[0]].repo,
+        )
 
         def work(key: str) -> dict:
             task_id, seed_text = key.rsplit("|", 1)
@@ -421,7 +472,7 @@ class Study:
                                   self.count_tokens, hidden[k] if hidden else None)
                    for k, item in enumerate(items)]
         have_hidden = bool(records) and all(r["hidden"] is not None for r in records)
-        np.savez_compressed(
+        atomic_write_npz(
             self.path("features", f"{export['checkpoint_key']}.npz"),
             ids=np.asarray([i.evidence_id for i in items], dtype=str),
             item=np.asarray([r["item"] for r in records], dtype=np.float32),
@@ -584,7 +635,7 @@ class Study:
                 report["skipped"].append([model, feature_set, "no hidden features"])
                 continue
             try:
-                result = cross_validate(data["records"], data["values"], data["repos"],
+                result = cross_validate(data["records"], data["values"], self._cv_groups(data),
                                         data["checkpoints"], model, feature_set, cfg.folds,
                                         cfg.positive_threshold, cfg.random_state)
             except ValueError as exc:
@@ -617,23 +668,26 @@ class Study:
         self.ledger.append("phase", name="train", artifacts=artifacts)
         return report
 
+    def _cv_groups(self, data: dict) -> list[str]:
+        return data["tasks"] if self.cfg.probe.cv_groups == "task" else data["repos"]
+
     def _baselines(self, data: dict) -> dict:
         """R8 sanity checks: shuffled labels, and task difficulty (screen pass rate) alone."""
         out = {}
         zpd = read_json(self.dir / "split.json")["screen_successes"]
-        n_seeds = len(self.cfg.screen.seeds)
+        n_seeds = max(1, len(self.cfg.screen.seeds))
         difficulty = [{"item": [zpd.get(t, 0) / n_seeds], "state": [], "logprob": [],
                        "hidden": None} for t in data["tasks"]]
         try:
             out["difficulty_only"] = cross_validate(
-                difficulty, data["values"], data["repos"], data["checkpoints"], "logistic",
+                difficulty, data["values"], self._cv_groups(data), data["checkpoints"], "logistic",
                 "item", self.cfg.probe.folds, self.cfg.probe.positive_threshold, 0).metrics
         except ValueError as exc:
             out["difficulty_only"] = {"error": str(exc)}
         shuffled = np.random.default_rng(0).permutation(data["values"])
         try:
             out["shuffled_labels"] = cross_validate(
-                data["records"], shuffled, data["repos"], data["checkpoints"], "logistic",
+                data["records"], shuffled, self._cv_groups(data), data["checkpoints"], "logistic",
                 "item_state", self.cfg.probe.folds, self.cfg.probe.positive_threshold, 0).metrics
         except ValueError as exc:
             out["shuffled_labels"] = {"error": str(exc)}

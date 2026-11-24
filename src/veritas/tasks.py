@@ -33,6 +33,8 @@ class Task(BaseModel):
     image: str
     created_at: str
     source: str
+    eval_script: str = ""
+    log_parser: str = ""
 
 
 def is_test_path(path: str) -> bool:
@@ -74,7 +76,7 @@ def task_from_row(row: dict, source: str) -> Task:
     if source in ("swe_rebench", "swe_rebench_v2"):
         image = row.get("docker_image") or row.get("image_name")
     else:
-        image = verified_image(row["instance_id"])
+        image = row.get("image") or row.get("docker_image") or verified_image(row["instance_id"])
     if not image:
         raise ValueError(f"{row.get('instance_id')}: no docker image")
     return Task(
@@ -89,6 +91,12 @@ def task_from_row(row: dict, source: str) -> Task:
         image=image,
         created_at=created_at_text(row.get("created_at")),
         source=source,
+        eval_script=str(row.get("eval_script") or ""),
+        log_parser=str(
+            row.get("log_parser")
+            or (row.get("install_config") or {}).get("log_parser")
+            or ""
+        ),
     )
 
 
@@ -115,7 +123,7 @@ def eligibility(row: dict, cfg: DataConfig, excluded: set[str]) -> str | None:
     source_files = [p for p in patch_files(row["patch"]) if not is_test_path(p)]
     if not source_files:
         return "no_source_change"
-    if len(source_files) > cfg.max_patch_files:
+    if cfg.max_patch_files is not None and len(source_files) > cfg.max_patch_files:
         return "too_many_files"
     return None
 
@@ -160,3 +168,22 @@ def split_by_repository(repos: dict[str, int], cfg: SplitConfig) -> dict[str, st
         assignment[repo] = choice
         filled[choice] += repos[repo]
     return assignment
+
+
+def extend_split(assigned: dict[str, str], repos: dict[str, int], cfg: SplitConfig) -> dict[str, str]:
+    """Keep every assigned repository where it is; place new repositories one by one (same
+    salted-hash order as ``split_by_repository``) into the split with the largest deficit,
+    counting the tasks already assigned."""
+    targets = {"train": cfg.train, "dev": cfg.dev, "confirm": cfg.confirm}
+    total = sum(repos.values())
+    filled = {name: 0 for name in targets}
+    for repo, part in assigned.items():
+        filled[part] += repos.get(repo, 0)
+    out = dict(assigned)
+    for repo in sorted((r for r in repos if r not in assigned),
+                       key=lambda r: stable_unit_interval(cfg.salt, r)):
+        deficit = {name: targets[name] * total - filled[name] for name in targets}
+        choice = max(sorted(targets), key=lambda name: deficit[name])
+        out[repo] = choice
+        filled[choice] += repos[repo]
+    return out
