@@ -35,6 +35,9 @@ class Task(BaseModel):
     source: str
     eval_script: str = ""
     log_parser: str = ""
+    # Shell run once in every fresh sandbox of this task, before anything else (SWE-smith: check
+    # out the instance branch, i.e. the bug with its FAIL_TO_PASS tests removed).
+    setup: str = ""
 
 
 def is_test_path(path: str) -> bool:
@@ -73,7 +76,7 @@ def verified_image(instance_id: str) -> str:
 
 
 def task_from_row(row: dict, source: str) -> Task:
-    if source in ("swe_rebench", "swe_rebench_v2"):
+    if source in ("swe_rebench", "swe_rebench_v2", "swe_smith"):
         image = row.get("docker_image") or row.get("image_name")
     else:
         image = row.get("image") or row.get("docker_image") or verified_image(row["instance_id"])
@@ -97,6 +100,7 @@ def task_from_row(row: dict, source: str) -> Task:
             or (row.get("install_config") or {}).get("log_parser")
             or ""
         ),
+        setup=str(row.get("setup") or ""),
     )
 
 
@@ -106,7 +110,7 @@ def eligibility(row: dict, cfg: DataConfig, excluded: set[str]) -> str | None:
         return "excluded_id"
     if cfg.created_after and created_at_text(row.get("created_at"))[:10] < cfg.created_after:
         return "before_cutoff"
-    rebench = cfg.source in ("swe_rebench", "swe_rebench_v2")
+    rebench = cfg.source in ("swe_rebench", "swe_rebench_v2", "swe_smith")
     if cfg.source == "swe_rebench_v2" and str(row.get("language", "")).lower() != "python":
         return "not_python"
     if rebench and not (row.get("docker_image") or row.get("image_name")):

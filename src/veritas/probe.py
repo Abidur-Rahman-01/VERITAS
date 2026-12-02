@@ -8,6 +8,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.decomposition import PCA
+from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, Ridge
@@ -17,21 +18,33 @@ from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .features import matrix
+from .features import dense_width, matrix
 from .stats import safe_spearman
 from .util import sha256_file
 
 MAX_COMPONENTS = 256
 
 
-def _reducer(n_features: int, n_samples: int):
-    if n_features <= 512:
+def _reducer(n_features: int, n_samples: int, n_dense: int = 0):
+    """PCA on the hidden-state block only; the dense (item/state/logprob) columns pass through.
+
+    The hidden block is always last in ``features.matrix``. Before 2026-11-25 PCA ran on all
+    columns, so ~20 dense features were swamped by ~12k hidden dimensions and ``full`` equalled
+    ``hidden`` (docs/STUDY_3DAY.md, bug table).
+    """
+    if n_features - n_dense <= 512:
         return []
-    return [("pca", PCA(n_components=min(MAX_COMPONENTS, n_samples - 1), random_state=0))]
+    pca = PCA(n_components=min(MAX_COMPONENTS, n_samples - 1), random_state=0)
+    if n_dense == 0:
+        return [("pca", pca)]
+    return [("pca", ColumnTransformer([
+        ("dense", "passthrough", list(range(n_dense))),
+        ("hidden", pca, list(range(n_dense, n_features))),
+    ]))]
 
 
-def make_classifier(kind: str, n_features: int, n_samples: int, seed: int):
-    steps = [("scale", StandardScaler()), *_reducer(n_features, n_samples)]
+def make_classifier(kind: str, n_features: int, n_samples: int, seed: int, n_dense: int = 0):
+    steps = [("scale", StandardScaler()), *_reducer(n_features, n_samples, n_dense)]
     if kind == "logistic":
         steps.append(("clf", LogisticRegression(C=1.0, max_iter=5000, class_weight="balanced")))
     elif kind == "mlp":
@@ -44,8 +57,8 @@ def make_classifier(kind: str, n_features: int, n_samples: int, seed: int):
     return Pipeline(steps)
 
 
-def make_regressor(kind: str, n_features: int, n_samples: int, seed: int):
-    steps = [("scale", StandardScaler()), *_reducer(n_features, n_samples)]
+def make_regressor(kind: str, n_features: int, n_samples: int, seed: int, n_dense: int = 0):
+    steps = [("scale", StandardScaler()), *_reducer(n_features, n_samples, n_dense)]
     if kind == "gbt":
         steps.append(("reg", HistGradientBoostingRegressor(max_iter=300, random_state=seed)))
     else:
@@ -81,6 +94,21 @@ def expected_calibration_error(y: np.ndarray, p: np.ndarray, bins: int = 10) -> 
     return float(error)
 
 
+def crossfit_calibration(y: np.ndarray, p: np.ndarray, groups: list[str],
+                         folds: int = 5) -> np.ndarray:
+    """Out-of-sample isotonic calibration: each group's scores are mapped by a calibrator fitted
+    on the other groups only. (Fitting and evaluating on the same points drives ECE to ~0.)"""
+    out = np.full(len(y), np.nan)
+    n_groups = len(set(groups))
+    if n_groups < 2:
+        return out
+    for train, test in GroupKFold(n_splits=min(folds, n_groups)).split(p, y, groups=groups):
+        if len(set(y[train])) < 2:
+            continue
+        out[test] = IsotonicRegression(out_of_bounds="clip").fit(p[train], y[train]).predict(p[test])
+    return out
+
+
 @dataclass
 class CVResult:
     model: str
@@ -94,6 +122,7 @@ def cross_validate(records: list[dict], values: np.ndarray, repos: list[str],
                    checkpoints: list[str], model: str, feature_set: str, folds: int,
                    threshold: float, seed: int) -> CVResult:
     X = matrix(records, feature_set)
+    n_dense = dense_width(records, feature_set)
     y = (values > threshold).astype(int)
     n_groups = len(set(repos))
     if n_groups < 2 or len(set(y)) < 2:
@@ -104,13 +133,15 @@ def cross_validate(records: list[dict], values: np.ndarray, repos: list[str],
     for train, test in splitter.split(X, y, groups=repos):
         if len(set(y[train])) < 2:
             continue
-        clf = make_classifier(model, X.shape[1], len(train), seed).fit(X[train], y[train])
+        clf = make_classifier(model, X.shape[1], len(train), seed, n_dense).fit(X[train], y[train])
         proba[test] = clf.predict_proba(X[test])[:, 1]
-        reg = make_regressor(model, X.shape[1], len(train), seed).fit(X[train], values[train])
+        reg = make_regressor(model, X.shape[1], len(train), seed, n_dense).fit(X[train],
+                                                                                values[train])
         value[test] = reg.predict(X[test])
     ok = ~np.isnan(proba)
-    calibrator = IsotonicRegression(out_of_bounds="clip").fit(proba[ok], y[ok])
-    calibrated = calibrator.predict(proba[ok])
+    groups_ok = [g for g, keep in zip(repos, ok) if keep]
+    calibrated = crossfit_calibration(y[ok], proba[ok], groups_ok, folds)
+    cal_ok = ~np.isnan(calibrated)
     metrics = {
         "n": int(ok.sum()), "positives": int(y[ok].sum()),
         "auroc": float(roc_auc_score(y[ok], proba[ok])),
@@ -119,7 +150,9 @@ def cross_validate(records: list[dict], values: np.ndarray, repos: list[str],
         "pairwise_accuracy": pairwise_accuracy(
             [c for c, keep in zip(checkpoints, ok) if keep], values[ok], value[ok]
         ),
-        "ece_calibrated": expected_calibration_error(y[ok], calibrated),
+        "ece_raw": expected_calibration_error(y[ok], proba[ok]),
+        "ece_calibrated": expected_calibration_error(y[ok][cal_ok], calibrated[cal_ok])
+        if cal_ok.any() else None,
     }
     return CVResult(model, feature_set, proba, value, metrics)
 
@@ -128,9 +161,10 @@ def fit_artifact(records: list[dict], values: np.ndarray, model: str, feature_se
                  threshold: float, seed: int, redundancy_lambda: float, oof_proba: np.ndarray,
                  path: str | Path) -> str:
     X = matrix(records, feature_set)
+    n_dense = dense_width(records, feature_set)
     y = (values > threshold).astype(int)
-    clf = make_classifier(model, X.shape[1], len(y), seed).fit(X, y)
-    reg = make_regressor(model, X.shape[1], len(y), seed).fit(X, values)
+    clf = make_classifier(model, X.shape[1], len(y), seed, n_dense).fit(X, y)
+    reg = make_regressor(model, X.shape[1], len(y), seed, n_dense).fit(X, values)
     ok = ~np.isnan(oof_proba)
     calibrator = IsotonicRegression(out_of_bounds="clip").fit(oof_proba[ok], y[ok])
     path = Path(path)

@@ -47,7 +47,12 @@ def test_default_prefix_leaves_the_config_digest_of_existing_runs_unchanged(tmp_
 
     cfg = StudyConfig.model_validate({"study_id": "s", "root": str(tmp_path)})
     dump = cfg.model_dump(mode="json", by_alias=True)
+    # A pre-prefix config had none of the fields added later (producer_prefix; v4 harness).
     del dump["evidence"]["producer_prefix"]
+    for section, key in (("backend", "generate_url"), ("backend", "score_url"), ("backend", "top_k"), ("backend", "stop"),
+                         ("agent", "profile"), ("agent", "mask_trigger_tokens"),
+                         ("agent", "mask_keep_last"), ("cost", "prompt_accounting")):
+        del dump[section][key]
     assert cfg.digest() == sha256_json(dump)
     prefixed = StudyConfig.model_validate(
         {"study_id": "s", "root": str(tmp_path), "evidence": {"producer_prefix": "{"}})

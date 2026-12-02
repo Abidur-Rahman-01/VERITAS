@@ -56,7 +56,12 @@ def materialize(base: dict[str, str | None], patch: str, paths: list[str]) -> di
         out: dict[str, str | None] = {}
         for path in paths:
             target = root / path
-            out[path] = target.read_text(encoding="utf-8") if target.is_file() else None
+            try:
+                out[path] = target.read_text(encoding="utf-8") if target.is_file() else None
+            except UnicodeDecodeError as exc:
+                # A binary file (e.g. build output a rollout committed) cannot be a text
+                # reference: treat the patch as not applicable, like a failed apply.
+                raise PatchError(f"{path}: not UTF-8 text ({exc.reason})") from exc
         return out
 
 

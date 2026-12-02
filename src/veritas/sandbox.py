@@ -225,7 +225,8 @@ def _inspect(image: str) -> tuple[str, str]:
 
 class DockerSandbox(Sandbox):
     def __init__(
-        self, cfg: SandboxConfig, image: str, *, prepare: bool = True, env_hash: str | None = None
+        self, cfg: SandboxConfig, image: str, *, prepare: bool = True, env_hash: str | None = None,
+        setup: str = "",
     ):
         super().__init__(cfg)
         self.image = image
@@ -246,8 +247,12 @@ class DockerSandbox(Sandbox):
             args += ["--platform", cfg.platform]
         _docker([*args, image, "-c", "sleep infinity"], 120)
         if prepare:
+            # ``setup`` (e.g. SWE-smith: check out the instance branch) runs before the history
+            # is wiped, so no other branch or commit of the image is visible to the agent.
+            pre = (f"git config --global --add safe.directory '*' >/dev/null 2>&1; ({setup}) && "
+                   if setup else "")
             result = self.exec(
-                f"git -c safe.directory='*' status --porcelain >/dev/null 2>&1; "
+                f"git -c safe.directory='*' status --porcelain >/dev/null 2>&1; {pre}"
                 f"{RESET_GIT.format(excludes=shlex.quote(EXCLUDES))}",
                 timeout=600,
             )
@@ -312,9 +317,10 @@ class DockerSandbox(Sandbox):
         return self._image_id
 
 
-def open_sandbox(cfg: SandboxConfig, image: str, local_source: str | None = None) -> Sandbox:
+def open_sandbox(cfg: SandboxConfig, image: str, local_source: str | None = None,
+                 setup: str = "") -> Sandbox:
     if cfg.kind == "docker":
-        return DockerSandbox(cfg, image)
+        return DockerSandbox(cfg, image, setup=setup)
     if not local_source:
         raise SandboxError("local sandbox requires a source directory")
     return LocalSandbox(cfg, local_source)

@@ -1,0 +1,131 @@
+# smoke2 = smoke with observation masking and OpenHands truncation (final v4 harness).
+# Harness smoke/A-B for v4: the v4 config on 40 of the 130 tasks v3 collected (paired).
+# Not part of the v4 study sample analysis.
+# VERITAS on SWE-bench Lite, v4: harness rebuilt to match the actor's training scaffold
+# (decided 2026-11-28 by the user after v3: "make the harness engineering much better").
+# Record of every change and why: docs/STUDY_3DAY.md section 16. Unchanged from v3: dataset,
+# split, evidence families/producers, label settings, predictors, validation design, statistics.
+study_id: actor1-lite-v4-smoke2
+root: runs
+
+backend:
+  kind: hf_server
+  # Hidden-state features only (HF server, NF4); vLLM exposes no hidden states.
+  base_url: http://127.0.0.1:8765
+  # Rollouts AND teacher-forced AEV scoring on one vLLM engine (FP8 weights, FP8 KV cache), so
+  # the actor that acts is the actor that values evidence (veritas-ops/serve_vllm_v4.sh).
+  generate_url: http://127.0.0.1:8000
+  score_url: http://127.0.0.1:8000
+  model: actor1
+  # Qwen3 recommended non-thinking sampling (temperature 0.7, top_p 0.8, top_k 20).
+  temperature: 0.7
+  top_p: 0.8
+  top_k: 20
+  # Training assistant turns: p99 463 tokens; file creations can be longer.
+  max_new_tokens: 2048
+  request_timeout_seconds: 900
+
+server:
+  # Lego-X/SWE-Lego-Qwen3-8B @ 00f37992485b78e9579a2674161d512781aee21e. The HF server (NF4)
+  # is used for hidden-state features only; it renders with the same template.
+  model_path: /home/user/models/SWE-Lego-Qwen3-8B
+  dtype: bfloat16
+  quantization: bnb4
+  device: cuda
+  attn_implementation: sdpa
+  # vLLM KV cache holds 56,576 FP8 tokens on the 16 GB GPU; 48k leaves room for a second
+  # sequence. Training contexts end at p50 43.5k tokens.
+  max_context_tokens: 49152
+  feature_layer_fractions: [0.25, 0.5, 0.75]
+  host: 127.0.0.1
+  port: 8765
+  chat_template_kwargs: {}
+  # Plain ChatML without <think> blocks: scores SWE-Lego's own training turns higher than the
+  # empty-think rendering v1-v3 used (veritas-ops/check_template.py, 30 trajectories:
+  # mean token log-prob -0.028 vs -0.051; plain higher in 80%).
+  chat_template_path: configs/templates/qwen3_plain.jinja
+
+sandbox:
+  kind: docker
+  workdir: /testbed
+  memory: 8g
+  cpus: 2
+  command_timeout_seconds: 180
+  grade_timeout_seconds: 1800
+  keep_snapshots: true
+
+agent:
+  # OpenHands-0.53 CodeAct format, as in the actor's SFT data (src/veritas/openhands.py).
+  profile: openhands
+  # SWE-Lego: max 100 turns in training rollouts and evaluation (infer.sh MAX_ITER=100);
+  # training trajectories have a median of 57 assistant turns (p90 84).
+  max_steps: 100
+  max_checkpoints: 2
+  # Training observations: p50 917, p90 5,545 chars; OpenHands truncates at 30,000 (and clips
+  # file views at 16,000), with the same marker strings (openhands.truncate, _clip_file).
+  max_observation_chars: 30000
+  # Training contexts end at p50 43.5k tokens; the GPU allows 49,152. The v4 smoke hit the limit
+  # in 3 of its first 4 rollouts, so old observations are masked at 75% of the limit (OpenHands
+  # ObservationMaskingCondenser; Lindenbauer et al. 2025: masking matches LLM summarisation on
+  # SWE-bench Verified at about half the cost).
+  mask_trigger_tokens: 36864
+  mask_keep_last: 10
+  credit_cap: 400
+  wall_seconds: 3600
+
+evidence:
+  families: [F1, F2, F3, F4, F5, F6]
+  test_timeout_seconds: 300
+  max_items_per_family: 2
+  max_item_chars: 1500
+  packet_token_cap: 1500
+  producer_max_new_tokens: 400
+  producer_prefix: "{"
+
+cost:
+  per_token: 0.002
+  per_sandbox_second: 0.05
+  # v1-v3 re-charged the whole prompt at every step (quadratic in steps), which ended 55% of
+  # v3 rollouts at credit_cap. With a prefix-cached server only new prompt tokens are computed.
+  prompt_accounting: incremental
+
+data:
+  dataset_path: data/raw/swe_bench_lite.jsonl
+  source: swe_bench_lite
+  hf_dataset: SWE-bench/SWE-bench_Lite
+  hf_revision: b0dde1093fe417d83b7184254edf8199c1f0dff5
+  hf_split: test
+  created_after: null
+  require_pytest_parser: false
+  max_patch_files: null
+  exclude_ids_path: data/v4_smoke_exclude.txt
+  exclude_hf_datasets: []
+  max_tasks: 40
+
+split: {train: 0.90, dev: 0.10, confirm: 0.0, salt: veritas-v2-split}
+screen: {seeds: [], min_successes: 0, max_successes: 0}
+collect_seeds: [10]
+label: {reference_format: edit, reference_set: all_passing, normalize_per_token: true, item_level: true}
+validate: {n_checkpoints: 30, seeds_per_arm: 2, seed_base: 1000}
+
+probe:
+  models: [logistic, mlp, gbt]
+  feature_sets: [item, logprob, hidden, full, full_no_state, no_hidden, item_state]
+  folds: 5
+  gate_model: logistic
+  gate_features: full
+  maniple_model: gbt
+  maniple_features: item_state
+  positive_threshold: 0.0
+  tau_grid: [-0.05, 0.0, 0.05]
+  cv_groups: task
+
+confirm:
+  seeds: [20, 21, 22]
+  arms: [NONE, RESAMPLE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED]
+  primary: [GATE, ALL]
+  secondary: [[GATE, FIX], [GATE, MANIPLE], [GATE, QUALITY], [GATE, RESAMPLE]]
+  gate_threshold: 0.0
+  quality_threshold: 0.6
+  regression_margin: 0.02
+  bootstrap_samples: 5000

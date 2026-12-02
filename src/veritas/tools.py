@@ -64,7 +64,10 @@ TOOLS = [
         },
     },
 ]
-TOOL_NAMES = {t["function"]["name"] for t in TOOLS}
+# ``think`` exists only in the OpenHands profile (openhands.py), whose function list lives in the
+# system prompt; it is accepted by the parser but not part of the legacy TOOLS block.
+EXTRA_TOOL_PARAMETERS = {"think": {"thought": {"type": "string"}}}
+TOOL_NAMES = {t["function"]["name"] for t in TOOLS} | set(EXTRA_TOOL_PARAMETERS)
 EDIT_COMMANDS = {"create", "str_replace", "insert"}
 
 
@@ -102,6 +105,7 @@ _XML_PARAMETER = re.compile(
     r"<parameter=([^>\s]+)>(.*?)(?:</parameter>|(?=<parameter=)|$)", re.DOTALL
 )
 _SCHEMAS = {t["function"]["name"]: t["function"]["parameters"]["properties"] for t in TOOLS}
+_SCHEMAS.update(EXTRA_TOOL_PARAMETERS)
 _EDITOR_COMMANDS = set(_SCHEMAS["str_replace_editor"]["command"]["enum"]) | {"undo_edit"}
 
 

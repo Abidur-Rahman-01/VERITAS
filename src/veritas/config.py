@@ -41,6 +41,18 @@ class BackendConfig(Strict):
     max_new_tokens: int = 1024
     request_timeout_seconds: float = 600.0
     chat_template_kwargs: dict = Field(default_factory=dict)
+    # v4: generation can go to a separate OpenAI-compatible completions server (vLLM, same
+    # weights) while scoring and hidden states stay on ``base_url`` (the HF server). The prompt
+    # is rendered locally with the server's tokenizer and chat template, so both servers see
+    # identical token sequences. None = everything on ``base_url`` (v1-v3).
+    generate_url: str | None = None
+    # v4: teacher-forced scoring on the same vLLM engine as generation (prompt_logprobs), so the
+    # actor that acts and the actor that values evidence share weights, quantization and kernels.
+    # Hidden-state features always use ``base_url`` (vLLM exposes no hidden states).
+    score_url: str | None = None
+    top_k: int | None = None
+    # Stop strings for agent turns (the OpenHands profile stops at "</function>").
+    stop: list[str] = Field(default_factory=list)
 
 
 class ServerConfig(Strict):
@@ -89,6 +101,16 @@ class AgentConfig(Strict):
     max_observation_chars: int = 6000
     credit_cap: float = 400.0
     wall_seconds: int = 2400
+    # "legacy": the v1-v3 harness (custom prompt, <tool_call> wrapper, tool messages).
+    # "openhands": the OpenHands-0.53 CodeAct format the actor was trained on (openhands.py).
+    profile: Literal["legacy", "openhands"] = "legacy"
+    # Observation masking (openhands profile): when the context passes ``mask_trigger_tokens``,
+    # every tool observation except the last ``mask_keep_last`` is replaced by "<MASKED>"
+    # (OpenHands ObservationMaskingCondenser; Lindenbauer et al. 2025, arXiv 2508.21433).
+    # Triggered by size rather than every turn, so the prefix cache is invalidated only then.
+    # Evidence packets are never masked. None = off.
+    mask_trigger_tokens: int | None = None
+    mask_keep_last: int = 10
 
 
 class EvidenceConfig(Strict):
@@ -115,13 +137,16 @@ class CostConfig(Strict):
 
     per_token: float = 0.002
     per_sandbox_second: float = 0.05
+    # "cumulative" (v1-v3) charges the whole prompt again at every step, so cost grows with the
+    # square of the step count. "incremental" charges only the prompt tokens not already in the
+    # previous step's prompt (what a prefix-cached server actually computes) plus completions.
+    prompt_accounting: Literal["cumulative", "incremental"] = "cumulative"
 
 
 class DataConfig(Strict):
     dataset_path: str = "data/raw/swe_rebench.jsonl"
-    source: Literal["swe_rebench", "swe_rebench_v2", "swe_verified", "swe_bench_lite"] = (
-        "swe_rebench"
-    )
+    source: Literal["swe_rebench", "swe_rebench_v2", "swe_verified", "swe_bench_lite",
+                    "swe_smith"] = "swe_rebench"
     # Where `veritas fetch-data` downloads the dataset from (Hugging Face, pinned revision).
     hf_dataset: str = "nebius/SWE-rebench"
     hf_revision: str = "89cdfbab4ab1bd8f5a658bb212d1b63624f4f881"
@@ -256,6 +281,15 @@ class StudyConfig(Strict):
         # out, so those runs keep their digest; any other value changes the digest.
         if dump["evidence"].get("producer_prefix") == "":
             del dump["evidence"]["producer_prefix"]
+        # Added for v4; same rule.
+        for section, key, default in (("backend", "generate_url", None), ("backend", "score_url", None),
+                                      ("backend", "top_k", None),
+                                      ("backend", "stop", []), ("agent", "profile", "legacy"),
+                                      ("agent", "mask_trigger_tokens", None),
+                                      ("agent", "mask_keep_last", 10),
+                                      ("cost", "prompt_accounting", "cumulative")):
+            if dump[section].get(key) == default:
+                dump[section].pop(key, None)
         return sha256_json(dump)
 
 

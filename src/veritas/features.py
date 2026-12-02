@@ -99,8 +99,28 @@ def feature_record(item: EvidenceItem, state: CheckpointState, n_items: int, cre
     }
 
 
+FEATURE_PARTS = {
+    "item": ["item"],
+    "logprob": ["logprob"],
+    "hidden": ["hidden"],
+    "full": ["item", "state", "logprob", "hidden"],
+    "full_no_state": ["item", "logprob", "hidden"],
+    "no_hidden": ["item", "state", "logprob"],
+    "item_state": ["item", "state"],
+}
+
+
+def dense_width(records: list[dict], feature_set: str) -> int:
+    """Number of leading non-hidden columns in ``matrix(records, feature_set)``."""
+    if not records:
+        return 0
+    return sum(len(records[0][p]) for p in FEATURE_PARTS[feature_set] if p != "hidden")
+
+
 def matrix(records: list[dict], feature_set: str) -> np.ndarray:
-    """Assemble the design matrix for a named feature set (see ablations R1-R6)."""
+    """Assemble the design matrix for a named feature set (see ablations R1-R6).
+
+    The hidden block, when present, is always last (``probe._reducer`` relies on it)."""
     parts = {
         "item": ["item"],
         "logprob": ["logprob"],

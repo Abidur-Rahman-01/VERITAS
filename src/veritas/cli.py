@@ -17,6 +17,7 @@ PHASES = [
     ("split", "Repository-disjoint train/dev/confirm split of ZPD tasks."),
     ("collect", "NONE-harness rollouts on train/dev tasks; export every checkpoint."),
     ("label", "AEV_LL labels, runtime features and bug-discrimination labels."),
+    ("features", "Hidden-state features on the HF server (when labels are scored on vLLM)."),
     ("validate", "Branched rollouts for AEV_RO on a stratified checkpoint sample."),
     ("train", "Cross-validated predictors, baselines, frozen GATE/MANIPLE/LinUCB artifacts."),
     ("parents", "Confirmation parents: run each confirm task to its first checkpoint."),
@@ -53,6 +54,13 @@ def main(argv: list[str] | None = None) -> int:
     cross.add_argument("--config", required=True)
     cross.add_argument("--source", required=True, help="run directory of the other study")
     cross.add_argument("--workers", type=int, default=1)
+    var = sub.add_parser("variant", help="Re-score another study's checkpoints under a "
+                         "measurement-validity variant (reliability, placebo, edit tokens).")
+    var.add_argument("--config", required=True)
+    var.add_argument("--source", required=True, help="run directory of the labelled study")
+    var.add_argument("--variant", required=True, nargs="+",
+                     help="standard order format paraphrase placebo_crosstask placebo_length")
+    var.add_argument("--workers", type=int, default=1)
     status = sub.add_parser("status", help="Verify the ledger and summarise progress.")
     status.add_argument("--config", required=True)
     args = parser.parse_args(argv)
@@ -87,12 +95,19 @@ def main(argv: list[str] | None = None) -> int:
         "split": lambda: study.make_split(args.reuse_split, args.extend),
         "collect": study.collect,
         "label": study.label,
+        "features": study.features,
         "validate": study.validate,
         "train": study.train,
         "parents": study.parents,
         "confirm": study.confirm,
         "cross-label": lambda: study.cross_label(args.source),
     }
+    if args.command == "variant":
+        from .variants import VariantScorer
+
+        results = {v: VariantScorer(study, args.source, v).run() for v in args.variant}
+        print(json.dumps(results, indent=2, default=str))
+        return 0 if all(r["failed"] == 0 for r in results.values()) else 1
     if args.command == "analyze":
         from .analysis import analyze
 

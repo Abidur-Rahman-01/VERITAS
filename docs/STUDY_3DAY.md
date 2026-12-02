@@ -62,6 +62,8 @@ re-runs; the hash chain is verified before any phase starts.
 | 11-24 | H1b share averaged over single-family checkpoints | review | see D12 | Analysis only |
 | 11-24 | Actor-2 weights never finished downloading (stalled 11-22) | pre-flight check | resumed with sha256 verification of every shard | No (cross-label had not run) |
 | 11-24 | Feature `.npz` not written atomically | durability review | atomic write + fsync | No |
+| 11-25 | Probe PCA ran on all columns, so ~20 item/state/log-prob features were swamped by ~12k hidden dimensions (`full` = `hidden` to 3 decimals) | results audit | PCA on the hidden block only; dense columns pass through (`probe._reducer`) | Analysis only; main-pipeline numbers kept in `analysis_main/`, fixed numbers from the top-up `train` onward. Learning curve at the full main sample gives the same AUROC (0.554), so no conclusion changes |
+| 11-25 | ECE reported 0.000 for every model: isotonic calibration fitted and evaluated on the same out-of-fold scores | results audit | cross-fitted (task-grouped) isotonic calibration; uncalibrated ECE also reported | Analysis only (calibration is not used by any hypothesis test) |
 
 ## 5. Host interruptions
 
@@ -70,6 +72,7 @@ re-runs; the hash chain is verified before any phase starts.
 | 11-22 | Drive C full (image pulls) | WSL distro moved to D (HDD); no data lost |
 | 11-23 12:29 → 11-24 11:50 | PC put to sleep from the user session | ≈23 h lost; ledger and all files verified intact; collection stopped at 125 tasks |
 | 11-24 12:31 | Unclean reboot (Kernel-Power 41, no bugcheck/WHEA: power loss or hard reset) | Ledgers verified; pipeline resumed at labelling |
+| 11-25 01:52 | Unclean reboot (Kernel-Power 41, EventLog 6008), third hard reset in two days | Top-up collection stopped at 140/291 tasks; ledgers verified, torn tails repaired; resumed 02:20 (`resume.sh`) |
 
 ## 6. Threats to validity (paper)
 
@@ -140,3 +143,153 @@ rather than task-level evidence quality; the paper states both readings.
 PIPELINE DONE 00:31:48; main results frozen in `analysis_main/`. Top-up started 00:32:57 (it had
 exited on 11-24 13:32 because it acquired the lock during the post-reboot gap before the main
 pipeline resumed; restarted by hand after PIPELINE DONE).
+
+## 13. Measurement-validity extension (decided 2026-11-25 02:00, after Result 3)
+
+Decided after all main results were known, in response to a results audit; every analysis below is
+therefore **post hoc** and is reported as such, separately from the pre-registered tests. No
+pre-registered verdict is changed by it. Code: `veritas variant`, `veritas.extended`;
+driver `veritas-ops/pipeline_ext.sh` (runs after the top-up, on all its checkpoints).
+
+| Addition | Why | How |
+|---|---|---|
+| Threshold and noise-floor tables, per actor | A 57% harm rate is close to the 50% expected from symmetric noise | shares beyond tau in {0, .005, .01, .02, .05, .1}; tau* = 1.96 x noise SD from the format re-render |
+| Within-actor reliability ceiling | Cross-actor disagreement (H1c) is uninterpretable without it | actor 1 re-scores its own checkpoints: exact re-run (test-retest), alternative packet format, paraphrased model-written fields (identifier-preserving; failures excluded and counted), reversed packet order (set level) |
+| Placebo items | Separates content from presence/length/slot effects | same-family item from another task (another repository when possible); length-matched neutral filler with the same card header |
+| Edit-token AEV | Full-turn AEV averages over tool-call scaffolding and copied context | log-prob of the new text only (`new`) and of changed lines only (`changed`), located in the rendered reference turn (`hfserver.focus_sums`) |
+| Actor 3 = Qwen3-8B (base of actor 1), same NF4 precision and XML template | Actor 2 differs in family, size and template at once | `configs/swe_bench_lite_3day_actor3.yaml`; weights pinned (b968826) and sha256-verified (`dl_actor3.sh`) |
+| RQ2 as a bounded null | 87% zero deltas | 90% CI vs the pre-registered 0.3 margin (equivalence), non-zero deltas only, branches without credit-cap terminations, edit on a gold-patch file or not, edit-token AEV |
+| Secondary RQ1 tests with Holm | the BSG result was one of several exploratory contrasts | Fisher tests: bug-discriminative x valuable, observed vs opinion, low vs high memorization; Holm across the three |
+| Probe learning curve | "underpowered" objection | task-grouped CV AUROC at 25/50/75/100% of training tasks, 3 subsamples |
+
+## 14. Second dataset: SWE-smith (decided 2026-11-25 by the user, after the Lite results)
+
+Config `configs/swe_smith_3day.yaml` (study `actor1-swesmith-nf4xml-v1`): the Lite v2 design
+unchanged (actors, NF4, template, harness, producers, labels, predictors, statistics), 20
+validation checkpoints. Driver `veritas-ops/pipeline_smith.sh`, launched when `pipeline_ext.sh`
+finishes; images via `veritas-ops/pull_smith.sh` (after the Lite top-up collection).
+
+- **Contamination screen.** SWE-Lego-Synthetic-Data (actor 1's synthetic SFT data) "is built upon
+  SWE-rebench and SWE-smith". Screened by `scripts/swesmith_inventory.py`: 0 shared instances, 0
+  shared repository@commit, 41 of SWE-smith's 151 repository names shared (other commits). Only
+  the 110 never-shared repositories are eligible. Actor 1 has still seen SWE-smith-style synthetic
+  bugs, so SWE-smith is in-distribution in *kind* for actor 1 (stated in the paper).
+- **Selection.** `scripts/swesmith_prepare.py`: click, jinja, python-pptx, python-docx, deepdiff,
+  parso, patsy, pypika, glom, marshmallow; 10 instances each in salted-hash order; non-empty
+  problem statement (2,496 candidates had none), pytest node ids, bug in 1-3 source files.
+- **Task construction.** Start state = SWE-smith instance branch ("Bug Patch" + "Remove F2P
+  Tests"), checked out by the new `Task.setup` *before* the sandbox erases git history, so no
+  other branch (including the clean `main`) is visible to the agent; gold = `git diff
+  <branch>~1 <branch>~2` (reverts the bug); test patch = `git diff <branch> <branch>~1`.
+- **Checks (click, 10 tasks, 2026-11-25).** All 10 gold patches resolve with every F2P and P2P
+  test passing; an empty patch is unresolved; inside the sandbox only one commit (`base`) exists
+  and the F2P test files are absent.
+
+## 15. v3: full rerun from the beginning (decided 2026-11-25 ~08:40 by the user)
+
+The user asked for the whole SWE-bench Lite study to be rerun from the start with every issue
+fixed. v2 (main run + partial top-up, stopped at 195 tasks on 2026-11-25 08:40 with a clean SIGINT)
+is kept unchanged as the second pilot; v3 (`configs/swe_bench_lite_v3.yaml`, study
+`actor1-lite-v3`) has the identical configuration with a new study_id, uses the fixed code, and
+runs the measurement-validity analyses of section 13 as planned phases
+(`veritas-ops/pipeline_v3.sh`, resumable with `veritas-ops/resume_v3.sh`). The paper reports v3.
+SWE-smith (section 14) is not started until the user confirms how it should be run.
+
+## 16. v4: harness rebuilt to the actor's training scaffold (decided 2026-11-28 by the user)
+
+The user asked for much better harness engineering after v3 ("the results were not good for
+paper"). v3 had stopped on 2026-11-25 15:50 (host reboot) after 130 of 292 tasks; it is kept,
+unchanged, as a third pilot. **Nothing in v4 was chosen by looking at any hypothesis result.** The
+harness changes below are justified by the actor's published training setup and by harness-level
+diagnostics only (resolve rate, termination reasons, format errors); the pre-registered
+hypotheses, labels, predictors, validation design and statistics are unchanged.
+
+**Diagnosis (v3, 130 rollouts).** 11 resolved (8.5%; v2: 29/269 = 10.8%), against 42.2% that
+SWE-Lego-Qwen3-8B reports on SWE-bench Verified in its own scaffold. Terminations: credit_cap 72
+(55%), format_errors 30 (23%), max_steps 23, finished 5. Comparing the harness with the actor's
+SFT data (Lego-X/SWE-Lego-Real-Data, 5,009 resolved OpenHands-0.53 trajectories) showed that v1-v3
+ran the actor off its training distribution in almost every respect:
+
+| Aspect | v1-v3 (legacy profile) | Actor's training data | v4 (openhands profile) |
+|---|---|---|---|
+| System prompt | 4-line custom prompt | OpenHands CodeAct prompt + in-prompt function list (one distinct prompt in 2,000 trajectories) | that prompt, byte for byte (`src/veritas/prompts/openhands_system.txt`) |
+| Task message | `<issue>...</issue>` | OpenHands `swe_default.j2` (8 phases), repo at `/workspace/<dir>` | `swe_default.j2` verbatim; `/workspace/<dir>` symlinked to `/testbed` |
+| Tool-call format | `<tool_call><function=...>` via chat template, `tool` role | bare `<function=...>` blocks in plain assistant text; observations are **user** turns `EXECUTION RESULT of [name]:` | same as training |
+| Tools | execute_bash, str_replace_editor, finish | + `think` | + `think` |
+| Observation text | `[exit code N]` + output | output + `[The command completed with exit code N.]`, cwd, interpreter; editor messages from openhands-aci | same strings; persistent working directory |
+| Chat rendering | XML template, empty `<think>` before the reply | plain ChatML (see check below) | `configs/templates/qwen3_plain.jinja` |
+| Turns | max 25 | max 100 (SWE-Lego infer.sh); median 57, p90 84 | max 100 |
+| Context | 24,576 tokens | 128k training, final contexts p50 43.5k | 49,152 tokens (GPU limit, below) |
+| Reply length | 768 tokens | p99 463 tokens | 2,048 |
+| Budget accounting | whole prompt re-charged each step (quadratic) | n/a | incremental: only prompt tokens new since the previous step (what a prefix-cached server computes) |
+| Sampling | T 0.7, top-p 0.95 | not published | Qwen3 non-thinking recommendation: T 0.7, top-p 0.8, top-k 20 |
+
+**Chat-rendering check** (`veritas-ops/check_template.py`, 30 random training trajectories, last
+assistant turn of a 3-12-turn prefix scored by the actor): mean token log-prob plain ChatML
+-0.028, empty think on the scored turn (the v1-v3 rendering) -0.051 (plain higher in 80%), empty
+think on every turn -0.031 (57%). Plain ChatML is the training rendering.
+
+**Serving and precision (deviation from D3).** At 100 turns, HF `generate` (batch 1, no cache
+reuse between turns) would need about 60 GPU-hours for collection alone. v4 serves actor 1 with
+vLLM 0.32 (prefix caching, concurrent agents, 10 GiB CPU KV offload). vLLM 0.32 has no
+bitsandbytes NF4, so actor 1 runs with **FP8 weights (online, per-tensor) and FP8 KV cache**.
+To keep the actor that acts identical to the actor that values evidence, **AEV scoring also runs
+on the same vLLM engine** (teacher-forced `prompt_logprobs`; prompt and reference rendered and
+tokenised exactly as the HF server does, `backend.HTTPBackend._score_one_vllm`). Hidden-state
+features (RQ3 probe inputs only) come from the HF server in NF4, as before, in a separate
+`features` phase (vLLM exposes no hidden states; the two servers cannot share the 16 GB GPU).
+Actor 3 (Qwen3-8B) runs on the same vLLM settings with actor 1's YaRN rope scaling copied into its
+config, so actors 1 and 3 differ only in the SWE fine-tuning weights. Actor 2 (Qwen2.5-Coder-14B)
+does not fit in FP8 and stays NF4 on the HF server with a 24,576-token context; checkpoints longer
+than that are reported as not scored. Host constraints met on the way: no C/C++ compiler, so
+FlashInfer JIT kernels cannot build (Triton attention backend, PyTorch sampler); online MXFP4
+needs a FlashInfer FP4 kernel unavailable on sm_120; SWE-Lego's `config.json` stores
+`max_position_embeddings` as a float, which vLLM rejects, so vLLM reads a copy of the config with
+integer fields (weights are symlinks to the sha256-verified files).
+
+**Harness smoke (A/B).** `configs/swe_bench_lite_v4_smoke.yaml`: the v4 configuration on 40 of
+the 130 tasks v3 collected, compared task by task with v3. It is a harness check only and is not
+part of the v4 sample. The first smoke attempts failed on harness bugs fixed before any rollout
+finished (backend not given the server config; a lazy-import race in the tokenizer). One more
+bug was found in the first transcripts and fixed for the main run: viewing `/workspace` itself, or
+files outside the repository (e.g. `/tmp/repro.py`, both used in the training data), returned
+"path outside the repository"; such paths now go through the shell and never enter the diff.
+
+**What v4 can and cannot change.** A higher resolve rate gives the pre-registered tests more
+power (v2's RQ2 had 87% zero deltas because resolution was rare) and makes the actor's behaviour
+representative of its published capability. It does not make any hypothesis more likely to be
+supported, and every v4 result is reported whatever its direction, next to the v2/v3 pilots.
+
+**Smoke 1 → context management (2026-11-28).** Smoke 1 (training format, no context management)
+stopped after 6 rollouts: 0 format errors in 217 inspected turns (v3: 23% of rollouts ended on
+format errors), but 4 of 6 rollouts ended at the 49,152-token limit (context grows about 700
+tokens per step and reaches the limit near step 60, the median training trajectory length; the
+training scaffold allowed 128k). Resolved: 1 of 6 (v3, same tasks: 1). Two changes followed,
+decided on these harness diagnostics only: (1) observation masking at 75% of the context limit,
+keeping the last 10 observations (OpenHands `ObservationMaskingCondenser`; Lindenbauer et al.
+2025, arXiv 2508.21433, report that masking matches LLM summarisation on SWE-bench Verified at
+about half the cost); the task message, the agent's own turns and evidence packets are never
+masked, and every masking event is logged in the rollout's events; (2) OpenHands' exact
+truncation (30,000 characters with its middle marker; file views clipped at 16,000 characters
+with its `<response clipped>` note). Smoke 2 (`actor1-lite-v4-smoke2`, same 40 paired tasks) runs
+the final harness; smoke 1 is kept as a record.
+
+**Smoke 2 (final harness), stopped at 15 of 40 paired tasks on 2026-11-28.** Resolved 5/15 (33%)
+vs 2/15 (13%) for v3 on the same tasks; v4 solved 3 tasks v3 did not and lost none. Terminations
+v4: finished 8, max_steps 7 (v3: credit_cap 7, max_steps 5, format_errors 2, finished 1); empty
+final patches 1 vs 4; no context_exceeded, no format_errors. Hidden-state features on the HF NF4
+server work for the longest smoke checkpoints (33k-36k tokens, masking regime), about 50 s each,
+peak GPU memory 15.9 of 16 GB. Main v4 run launched after this check (`pipeline_v4.sh`).
+
+**v4 run log, label (2026-11-29).** Collect: 291/291 rollouts, 105 resolved (36.1%), 573
+checkpoints. Label: 570/573 checkpoints scored; bsg 288/288 tasks. Three label units failed and
+were not retried, because `veritas label` exits 0 when units fail, so the pipeline continued:
+`pylint-dev__pylint-7114__10__2` (transient `RemoteProtocolError`, the vLLM server dropped one
+connection) and `sphinx-doc__sphinx-8595__10__1/2` (`UnicodeDecodeError`: a resolved rollout of
+that task committed binary Sphinx build output (`_build/.doctrees/*`), and its diff is one of the
+`all_passing` reference patches). Fix in `refset.materialize`: a file that is not UTF-8 text makes
+the patch not applicable (`PatchError`), the existing rule for patches that cannot be applied, so
+that rollout reference is skipped and the gold reference is kept. It changes no completed unit.
+The three checkpoints are reported as missing (0.5% of checkpoints), not imputed. Open
+limitation: resolved-rollout references can contain the agent's scratch files (e.g.
+`debug_all.py`); not changed mid-run, so that all labels share one reference rule.

@@ -1,0 +1,84 @@
+\begin{table}[t]
+\centering\small
+\caption{Share of items that lower (harmful) or raise (helpful) the reference likelihood by more than tau, per actor; repository-clustered 95\% CIs.}\label{tab:thresholds}
+\begin{tabular}{lrrrrrrr}
+\toprule
+measurement & n & $	au$ & harmful & 95\% CI & helpful & 95\% CI & harm:help \\
+\midrule
+A1 & 364 & 0.000 & 0.571 & [0.520, 0.633] & 0.429 & [0.367, 0.480] & 1.333 \\
+A1 & 364 & 0.020 & 0.338 & [0.282, 0.396] & 0.181 & [0.122, 0.232] & 1.864 \\
+A1 & 364 & 0.050 & 0.184 & [0.111, 0.258] & 0.047 & [0.017, 0.074] & 3.941 \\
+A2 & 354 & 0.000 & 0.195 & [0.169, 0.234] & 0.805 & [0.766, 0.831] & 0.242 \\
+A2 & 354 & 0.020 & 0.031 & [0.007, 0.063] & 0.390 & [0.336, 0.453] & 0.080 \\
+A2 & 354 & 0.050 & 0.006 & [0.000, 0.015] & 0.144 & [0.097, 0.215] & 0.039 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Within-actor reliability (same actor, meaning-preserving re-render or re-run) and cross-actor agreement of single-item AEV on identical checkpoints; task-clustered 95\% CIs.}\label{tab:reliability}
+\begin{tabular}{lrrrrr}
+\toprule
+comparison & n & Spearman & 95\% CI & sign agr. & noise SD \\
+\midrule
+between: A1 vs A2 & 354 & -0.124 & [-0.250, 0.013] & 0.463 & 0.127 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{RQ2 as a bounded null: Spearman of AEV with the rollout outcome, with 90\% CIs for an equivalence test at the pre-registered margin of 0.3, and sensitivity analyses.}\label{tab:rq2ext}
+\begin{tabular}{lrrrrrr}
+\toprule
+analysis & n & Spearman & 95\% CI & 90\% CI & within +-0.3 & share zero \\
+\midrule
+primary & 90 & -0.027 & [-0.171, 0.144] & [-0.148, 0.120] & True & 0.867 \\
+f2p & 90 & -0.090 & [-0.275, 0.110] & [-0.234, 0.077] & True & 0.833 \\
+nonzero delta & 12 & 0.053 & [-0.507, 0.764] & [-0.434, 0.657] & False & 0.000 \\
+no credit cap & 21 & 0.225 & [-0.304, 0.762] & [-0.227, 0.696] & False & 0.857 \\
+no credit cap f2p & 21 & 0.226 & [-0.385, 0.772] & [-0.294, 0.682] & False & 0.810 \\
+agent had edited & 90 & -0.027 & [-0.171, 0.144] & [-0.148, 0.120] & True & 0.867 \\
+agent had not edited & 0 & – & – & – & – & – \\
+edit:new & 0 & – & – & – & – & – \\
+edit:new:f2p & 0 & – & – & – & – & – \\
+edit:changed & 0 & – & – & – & – & – \\
+edit:changed:f2p & 0 & – & – & – & – & – \\
+standard top bottom only & 60 & 0.081 & [-0.093, 0.285] & [-0.074, 0.255] & True & 0.883 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Secondary (exploratory) RQ1 tests, Fisher exact, Holm-adjusted across the family.}\label{tab:secondary}
+\begin{tabular}{lrrr}
+\toprule
+test & 2x2 table & p & p Holm \\
+\midrule
+bug discriminative x valuable & [[0, 14], [6, 13]] & 0.027 & 0.054 \\
+observed vs opinion harm & [[38, 19], [170, 137]] & 0.145 & 0.145 \\
+low vs high memorization harm & [[126, 69], [82, 87]] & 0.002 & 0.006 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\caption{Probe learning curve: task-grouped CV AUROC vs. number of training tasks (logistic; mean and SD over 3 subsamples).}\label{tab:curve}
+\begin{tabular}{lrrr}
+\toprule
+features & tasks & AUROC & SD \\
+\midrule
+full & 23 & 0.569 & 0.074 \\
+full & 46 & 0.602 & 0.078 \\
+full & 70 & 0.474 & 0.039 \\
+full & 93 & 0.554 & 0.000 \\
+no\_hidden & 23 & 0.534 & 0.068 \\
+no\_hidden & 46 & 0.605 & 0.049 \\
+no\_hidden & 70 & 0.395 & 0.011 \\
+no\_hidden & 93 & 0.447 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}

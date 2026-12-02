@@ -107,7 +107,7 @@ class Study:
         self.dir.mkdir(parents=True, exist_ok=True)
         self._check_config()
         self.ledger = Ledger(self.dir / "ledger.jsonl")
-        self.backend = backend if backend is not None else make_backend(cfg.backend)
+        self.backend = backend if backend is not None else make_backend(cfg.backend, cfg.server)
         self.workers = workers
         self._lock = threading.Lock()
         self._token_cache: dict[str, int] = {}
@@ -154,7 +154,8 @@ class Study:
         return self._tasks
 
     def open(self, task: Task) -> Sandbox:
-        return open_sandbox(self.cfg.sandbox, task.image, local_source=task.image)
+        return open_sandbox(self.cfg.sandbox, task.image, local_source=task.image,
+                            setup=task.setup)
 
     def grade(self, task: Task, patch: str) -> Grade:
         return grade(task, patch, self.cfg.sandbox, opener=lambda: self.open(task))
@@ -235,7 +236,8 @@ class Study:
     def _bare_attempt(self, task: Task, seed: int) -> dict:
         sandbox = self.open(task)
         try:
-            state = initial_state(task.problem_statement, sandbox.workdir, sandbox)
+            state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
+                                  profile=self.cfg.agent.profile, repo=task.repo)
             agent = Agent(self.backend, sandbox, self.cfg.agent, self.cfg.cost, None, seed)
             with EnergyMeter() as meter:
                 result = agent.run(state)
@@ -371,7 +373,8 @@ class Study:
                                           "checkpoints", snapshots[-1])
                     exported.append(export["checkpoint_key"])
 
-                state = initial_state(task.problem_statement, sandbox.workdir, sandbox)
+                state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
+                                  profile=self.cfg.agent.profile, repo=task.repo)
                 agent = Agent(self.backend, sandbox, self.cfg.agent, self.cfg.cost, harness,
                               seed, on_checkpoint, pre_checkpoint)
                 result = agent.run(state)
@@ -446,12 +449,24 @@ class Study:
                     self.cfg.label.item_level,
                 )
             atomic_write_json(self.path("labels", f"{key}.json"), result)
-            self._features(export)
+            if not self.cfg.backend.score_url:
+                self._features(export)  # else: the `features` phase, on the HF server
             return {"families": len(result["families"]), "references": len(result["references"])}
 
         summary = self.units("label", self.checkpoint_keys(), work)
         self._bsg()
         return summary
+
+    def features(self) -> dict:
+        """Hidden-state features as their own phase. Needed when labels are scored on vLLM
+        (``backend.score_url``): vLLM exposes no hidden states, and the HF server cannot share
+        the GPU with it. Feature files are identical in form to those ``label`` writes."""
+        def work(key: str) -> dict:
+            export = read_json(self.dir / "checkpoints" / f"{key}.json")
+            self._features(export)
+            return {"items": len(export["items"])}
+
+        return self.units("features", self.checkpoint_keys(), work)
 
     def _view(self, export: dict) -> CheckpointState:
         return CheckpointState(
@@ -821,7 +836,8 @@ class Study:
                                           snapshots[-1])
                     raise StopAtCheckpoint()
 
-                state = initial_state(task.problem_statement, sandbox.workdir, sandbox)
+                state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
+                                  profile=self.cfg.agent.profile, repo=task.repo)
                 agent = Agent(self.backend, sandbox, self.cfg.agent, self.cfg.cost, harness,
                               seed, on_checkpoint, pre_checkpoint)
                 try:
@@ -873,7 +889,8 @@ class Study:
         sandbox = self.open(task)
         try:
             harness = self._harness(task, sandbox, NonePolicy(), seed)
-            state = initial_state(task.problem_statement, sandbox.workdir, sandbox)
+            state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
+                                  profile=self.cfg.agent.profile, repo=task.repo)
             agent = Agent(self.backend, sandbox, self.cfg.agent, self.cfg.cost, harness, seed)
             with EnergyMeter() as meter:
                 result = agent.run(state)
@@ -908,9 +925,10 @@ class Study:
                                     self.cfg.label.reference_format)
             if not refs:
                 raise RuntimeError("no reference could be built for this checkpoint")
+            # focus=True adds edit-token AEV (2026-11-25); full-turn values are unchanged.
             result = label_checkpoint(self.backend, export, refs,
                                       self.cfg.evidence.packet_token_cap, self.count_tokens,
-                                      self.cfg.label.normalize_per_token, True)
+                                      self.cfg.label.normalize_per_token, True, focus=True)
             atomic_write_json(self.path("cross_labels", src_cfg.study_id, f"{key}.json"), result)
             return {"references": len(refs)}
 

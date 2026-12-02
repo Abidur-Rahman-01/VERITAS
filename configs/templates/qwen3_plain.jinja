@@ -1,0 +1,11 @@
+{#- Plain ChatML for the openhands profile: every message is text (the function list is in the
+    system prompt, observations are user turns), and no <think> block is added anywhere. Chosen
+    over the empty-think rendering by the likelihood check in docs/STUDY_3DAY.md section 16 if
+    and only if it scores SWE-Lego's own training turns higher. -#}
+{%- for message in messages %}
+    {%- if message.content is string %}{%- set content = message.content %}{%- else %}{%- set content = '' %}{%- endif %}
+    {{- '<|im_start|>' + message.role + '\n' + content + '<|im_end|>\n' }}
+{%- endfor %}
+{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+{%- endif %}

@@ -370,3 +370,73 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+
+def _pretty(name: str) -> str:
+    return (name.replace("~", " vs ").replace("actor1", "A1").replace("actor2", "A2")
+            .replace("actor3", "A3").replace(":standard", " (re-run)").replace(":edit_", " edit-")
+            .replace("placebo_crosstask", "cross-task placebo")
+            .replace("placebo_length", "length placebo").replace(":", " "))
+
+
+def extended_tables(rep: dict) -> str:
+    """LaTeX tables for ``veritas.extended`` results (all numbers from extended.json)."""
+    out = []
+    dist = rep.get("distributions") or {}
+    rows = []
+    for name in ("actor1", "actor2", "actor3", "actor1:standard:edit_changed",
+                 "actor3:standard:edit_changed"):
+        d = dist.get(name)
+        if not d:
+            continue
+        for r in d["thresholds"]:
+            if r["tau"] in (0.0, 0.02, 0.05):
+                rows.append([_pretty(name), d["n"], r["tau"], r["harm"], r["harm_ci95"], r["help"],
+                             r["help_ci95"], r["ratio"]])
+    if rows:
+        out.append(_tex("Share of items that lower (harmful) or raise (helpful) the reference "
+                        "likelihood by more than tau, per actor; repository-clustered 95% CIs.",
+                        "tab:thresholds", ["measurement", "n", "$\tau$", "harmful", "95% CI",
+                                           "helpful", "95% CI", "harm:help"], rows))
+    agree = []
+    for group in ("reliability", "cross_actor"):
+        for k, r in (rep.get(group) or {}).items():
+            if r:
+                agree.append([("within: " if group == "reliability" else "between: ") + _pretty(k),
+                              r["n"], r["spearman"], r["spearman_ci95"], r["sign_agreement"],
+                              r["noise_sd"]])
+    if agree:
+        out.append(_tex("Within-actor reliability (same actor, meaning-preserving re-render or "
+                        "re-run) and cross-actor agreement of single-item AEV on identical "
+                        "checkpoints; task-clustered 95% CIs.", "tab:reliability",
+                        ["comparison", "n", "Spearman", "95% CI", "sign agr.", "noise SD"], agree))
+    pl = [[_pretty(k), r["n"], r["harm_real"], r["harm_placebo"], r["spearman_real_placebo"],
+           r["spearman_ci95"], r["content_effect_mean"], r["content_effect_ci95"]]
+          for k, r in (rep.get("placebo") or {}).items()]
+    if pl:
+        out.append(_tex("Placebo controls: each real item vs. its placebo at the same checkpoint "
+                        "(content effect = real minus placebo AEV).", "tab:placebo",
+                        ["placebo", "n", "harm real", "harm placebo", "rho(real, placebo)",
+                         "95% CI", "content effect", "95% CI"], pl))
+    r2 = rep.get("rq2_extended") or {}
+    rr = [[k.replace("_", " "), r["n"], r.get("spearman"), r.get("ci95"), r.get("ci90"),
+           r.get("equivalent_within_margin"), r.get("share_zero")]
+          for k, r in r2.items() if isinstance(r, dict) and "n" in r]
+    if rr:
+        out.append(_tex("RQ2 as a bounded null: Spearman of AEV with the rollout outcome, with "
+                        "90% CIs for an equivalence test at the pre-registered margin of 0.3, "
+                        "and sensitivity analyses.", "tab:rq2ext",
+                        ["analysis", "n", "Spearman", "95% CI", "90% CI", "within +-0.3",
+                         "share zero"], rr))
+    st = [[k.replace("_", " "), str(r["table"]), r["p"], r["p_holm"]]
+          for k, r in (rep.get("secondary_tests") or {}).items()]
+    if st:
+        out.append(_tex("Secondary (exploratory) RQ1 tests, Fisher exact, Holm-adjusted across "
+                        "the family.", "tab:secondary", ["test", "2x2 table", "p", "p Holm"], st))
+    lc = [[r["features"], r["n_tasks"], r["auroc_mean"], r["auroc_sd"]]
+          for r in rep.get("learning_curve") or []]
+    if lc:
+        out.append(_tex("Probe learning curve: task-grouped CV AUROC vs. number of training "
+                        "tasks (logistic; mean and SD over 3 subsamples).", "tab:curve",
+                        ["features", "tasks", "AUROC", "SD"], lc))
+    return "\n".join(out)

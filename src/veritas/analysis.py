@@ -365,12 +365,13 @@ def render_markdown(report: dict) -> str:
                      f"McNemar p={_fmt(t['mcnemar_p'])}")
     lines += ["", "## RQ3 Prediction", ""]
     if report["RQ3"]:
-        lines += ["| model | features | AUROC | AUPRC | Spearman | pairwise | ECE |",
-                  "|---|---|---|---|---|---|---|"]
+        lines += ["| model | features | AUROC | AUPRC | Spearman | pairwise | ECE raw | "
+                  "ECE cal. (cross-fitted) |", "|---|---|---|---|---|---|---|---|"]
         for row in sorted(report["RQ3"]["cv"], key=lambda r: -r["auroc"]):
             lines.append(f"| {row['model']} | {row['feature_set']} | {_fmt(row['auroc'])} | "
                          f"{_fmt(row['auprc'])} | {_fmt(row['spearman_value'])} | "
-                         f"{_fmt(row['pairwise_accuracy'])} | {_fmt(row['ece_calibrated'])} |")
+                         f"{_fmt(row['pairwise_accuracy'])} | {_fmt(row.get('ece_raw'))} | "
+                         f"{_fmt(row.get('ece_calibrated'))} |")
         lines.append(f"\nBaselines: {report['RQ3']['baselines']}")
     r4 = report["RQ4"]
     lines += ["", "## RQ4 Control", ""]
