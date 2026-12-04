@@ -87,10 +87,17 @@ def build(run: Path) -> list[tuple[str, str, str]]:
     for r in collect:
         terms[r.get("termination", "?")] = terms.get(r.get("termination", "?"), 0) + 1
     for k, key in (("CreditCap", "credit_cap"), ("MaxSteps", "max_steps"),
-                   ("FormatErrors", "format_errors"), ("Finished", "finished")):
+                   ("FormatErrors", "format_errors"), ("Finished", "finished"),
+                   ("ContextExceeded", "context_exceeded")):
         add(f"vTerm{k}", num(terms.get(key, 0)), f"collect termination {key}")
     add("vFormatErrorShare", num(terms.get("format_errors", 0) / len(collect) if collect else None,
                                  1, pct=True), "collect format_errors share")
+    exported = len(list((run / "checkpoints").glob("*.json"))) if (run / "checkpoints").exists() else None
+    labelled = len(list((run / "labels").glob("*.json"))) if (run / "labels").exists() else None
+    add("vCheckpointsExported", num(exported), "checkpoints/*.json")
+    add("vCheckpointsLabelled", num(labelled), "labels/*.json")
+    add("vCheckpointsUnlabelled", num(exported - labelled if exported is not None
+                                      and labelled is not None else None), "exported - labelled")
     add("vCheckpoints", num(_get(rep, "RQ1", "n_checkpoints_with_subsets")),
         "report RQ1.n_checkpoints_with_subsets")
     add("vItems", num(_get(rep, "RQ1", "n_items")), "report RQ1.n_items")
@@ -106,9 +113,10 @@ def build(run: Path) -> list[tuple[str, str, str]]:
     add("vMultiCkpt", num(_get(nm, "n")), "H1b n")
     for k in ("best_proper_subset", "best_empty", "best_all"):
         add("vBest" + "".join(w.capitalize() for w in k.split("_")[1:]), num(_get(nm, k)), f"H1b {k}")
-    if _get(nm, "n"):
-        add("vBestEmptyShare", num(_get(nm, "best_empty") / _get(nm, "n"), 0, pct=True),
-            "best_empty / n")
+    add("vBestEmptyShare", num(_get(nm, "best_empty") / _get(nm, "n") if _get(nm, "n") else None,
+                               0, pct=True), "best_empty / n")
+    add("vBestAllShare", num(_get(nm, "best_all") / _get(nm, "n") if _get(nm, "n") else None,
+                             0, pct=True), "best_all / n")
     add("vInteraction", num(_get(rep, "RQ1", "mean_interaction"), 3), "RQ1.mean_interaction")
     fam = _get(rep, "RQ1", "by_family") or {}
     words = {"F1": "FOne", "F2": "FTwo", "F3": "FThree", "F4": "FFour", "F5": "FFive",
@@ -129,9 +137,8 @@ def build(run: Path) -> list[tuple[str, str, str]]:
     add("vBsgPHolm", num(_get(sec, "bug_discriminative_x_valuable", "p_holm"), 3), "ext secondary")
     add("vMemPHolm", num(_get(sec, "low_vs_high_memorization_harm", "p_holm"), 3), "ext secondary")
     mt = _get(sec, "low_vs_high_memorization_harm", "table")
-    if mt:
-        add("vHarmLowMem", num(mt[0][0] / sum(mt[0]), 0, pct=True), "low-mem harm")
-        add("vHarmHighMem", num(mt[1][0] / sum(mt[1]), 0, pct=True), "high-mem harm")
+    add("vHarmLowMem", num(mt[0][0] / sum(mt[0]) if mt else None, 0, pct=True), "low-mem harm")
+    add("vHarmHighMem", num(mt[1][0] / sum(mt[1]) if mt else None, 0, pct=True), "high-mem harm")
     add("vObsPHolm", num(_get(sec, "observed_vs_opinion_harm", "p_holm"), 3), "ext secondary")
 
     # thresholds per actor
@@ -250,9 +257,8 @@ def build(run: Path) -> list[tuple[str, str, str]]:
     add("vNoneMinusAllCI", ci(_get(pol, "NONE", "minus_ALL_ci95"), 3), "NONE - ALL ci")
     lc = _get(ext, "learning_curve") or []
     full = [r["auroc_mean"] for r in lc if r["features"] == "full" and r["auroc_mean"] is not None]
-    if full:
-        add("vCurveMin", num(min(full), 2), "learning curve min")
-        add("vCurveMax", num(max(full), 2), "learning curve max")
+    add("vCurveMin", num(min(full) if full else None, 2), "learning curve min")
+    add("vCurveMax", num(max(full) if full else None, 2), "learning curve max")
     mem = _get(off, "memorization") or {}
     add("vLowMemHarm", num(mem.get("low_mem_harm_rate"), 1, pct=True), "memorization low harm")
     return m

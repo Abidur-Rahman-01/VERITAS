@@ -6,13 +6,13 @@
 quantity & value \\
 \midrule
 actor & SWE-Lego-Qwen3-8B (bnb4) \\
-gold-valid tasks / gold-checked & 245 / 300 \\
-rollouts (tasks) & 125 (125) \\
-repositories & 10 \\
-checkpoints & 156 \\
-labelled items & 364 \\
-resolved rollouts & 13 (10.4\%) \\
-terminations & credit\_cap 71, max\_steps 26, format\_errors 25, finished 3 \\
+gold-valid tasks / gold-checked & 291 / 300 \\
+rollouts (tasks) & 291 (291) \\
+repositories & 11 \\
+checkpoints & 573 \\
+labelled items & 1274 \\
+resolved rollouts & 105 (36.1\%) \\
+terminations & finished 154, max\_steps 132, context\_exceeded 5 \\
 GPU energy, collection (Wh) & 0 \\
 \bottomrule
 \end{tabular}
@@ -25,15 +25,15 @@ GPU energy, collection (Wh) & 0 \\
 \toprule
 population & n & harm rate & 95\% CI \\
 \midrule
-all items & 364 & 0.571 & [0.519, 0.634] \\
-observed (task CI) & 57 & 0.667 & [0.357, 0.864] \\
-model opinion (task CI) & 307 & 0.554 & [0.479, 0.626] \\
-family F1 & 31 & 0.548 & – \\
-family F2 & 15 & 0.733 & – \\
-family F3 & 8 & 0.875 & – \\
-family F4 & 3 & 1.000 & – \\
-family F5 & 153 & 0.542 & – \\
-family F6 & 154 & 0.565 & – \\
+all items & 1274 & 0.217 & [0.188, 0.240] \\
+observed (task CI) & 141 & 0.305 & [0.200, 0.417] \\
+model opinion (task CI) & 1133 & 0.206 & [0.176, 0.233] \\
+family F1 & 101 & 0.267 & – \\
+family F2 & 29 & 0.414 & – \\
+family F3 & 6 & 0.500 & – \\
+family F4 & 5 & 0.200 & – \\
+family F5 & 565 & 0.204 & – \\
+family F6 & 568 & 0.208 & – \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -45,11 +45,11 @@ family F6 & 154 & 0.565 & – \\
 \toprule
 best subset & checkpoints \\
 \midrule
-proper non-empty subset (non-monotone, H1b) & 52 \\
-empty (all evidence harmful) & 56 \\
-all families & 46 \\
-share non-monotone [95\% CI] & 0.338 [0.282, 0.403] \\
-architecture §4.3(c) index: best is any strict subset, incl. empty (all labelled checkpoints) & 0.703 \\
+proper non-empty subset (non-monotone, H1b) & 344 \\
+empty (all evidence harmful) & 38 \\
+all families & 184 \\
+share non-monotone [95\% CI] & 0.608 [0.580, 0.683] \\
+architecture §4.3(c) index: best is any strict subset, incl. empty (all labelled checkpoints) & 0.670 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -61,9 +61,9 @@ architecture §4.3(c) index: best is any strict subset, incl. empty (all labelle
 \toprule
  & valuable & not valuable \\
 \midrule
-bug-discriminative & 0 & 14 \\
-not discriminative & 6 & 13 \\
-odds ratio (Haldane) / Fisher p & 0.072 & 0.027 \\
+bug-discriminative & 0 & 0 \\
+not discriminative & 21 & 8 \\
+odds ratio (Haldane) / Fisher p & 0.395 & 1.000 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -75,17 +75,17 @@ odds ratio (Haldane) / Fisher p & 0.072 & 0.027 \\
 \toprule
 predictor & AUROC & 95\% CI & p\_null & pairwise & AUROC (LORO) & probe − this & p\_Holm \\
 \midrule
-probe\_hidden & 0.554 & [0.474, 0.640] & 0.041 & 0.554 & 0.523 & -0.000 & 1.000 \\
-probe\_full & 0.553 & [0.473, 0.640] & 0.041 & 0.554 & 0.521 & – & – \\
-probe\_no\_state & 0.553 & [0.473, 0.640] & 0.042 & 0.554 & 0.521 & 0.000 & 1.000 \\
-sherloc\_verifier & 0.535 & [0.447, 0.622] & 0.124 & 0.571 & – & 0.018 & 1.000 \\
-length\_only & 0.535 & [0.461, 0.603] & 0.128 & 0.499 & – & 0.019 & 1.000 \\
-self\_judge & 0.534 & [0.450, 0.618] & 0.137 & 0.585 & – & 0.019 & 1.000 \\
-agentstop\_logprob & 0.501 & [0.419, 0.584] & 0.500 & 0.500 & 0.467 & 0.052 & 1.000 \\
-random & 0.500 & [0.440, 0.561] & – & – & – & – & – \\
-item\_only & 0.477 & [0.385, 0.563] & 0.768 & 0.553 & 0.478 & 0.076 & 1.000 \\
-maniple\_style & 0.476 & [0.389, 0.556] & 0.776 & 0.500 & 0.454 & 0.077 & 1.000 \\
-no\_hidden & 0.470 & [0.385, 0.549] & 0.840 & 0.494 & 0.489 & 0.083 & 0.477 \\
+probe\_hidden & 0.595 & [0.550, 0.639] & 0.001 & 0.559 & 0.617 & -0.001 & 1.000 \\
+probe\_no\_state & 0.595 & [0.549, 0.638] & 0.001 & 0.554 & 0.609 & -0.001 & 1.000 \\
+probe\_full & 0.594 & [0.549, 0.638] & 0.001 & 0.562 & 0.608 & – & – \\
+no\_hidden & 0.581 & [0.534, 0.624] & 0.001 & 0.552 & 0.566 & 0.013 & 1.000 \\
+maniple\_style & 0.576 & [0.533, 0.619] & 0.001 & 0.554 & 0.570 & 0.018 & 1.000 \\
+item\_only & 0.535 & [0.492, 0.578] & 0.034 & 0.561 & 0.552 & 0.059 & 0.174 \\
+sherloc\_verifier & 0.531 & [0.488, 0.580] & 0.050 & 0.523 & – & 0.063 & 0.315 \\
+self\_judge & 0.527 & [0.482, 0.569] & 0.081 & 0.515 & – & 0.067 & 0.168 \\
+random & 0.499 & [0.461, 0.537] & – & – & – & – & – \\
+agentstop\_logprob & 0.476 & [0.433, 0.522] & 0.876 & 0.500 & 0.461 & 0.118 & 0.000 \\
+length\_only & 0.471 & [0.432, 0.513] & 0.919 & 0.464 & – & 0.123 & 0.008 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -97,17 +97,17 @@ no\_hidden & 0.470 & [0.385, 0.549] & 0.840 & 0.494 & 0.489 & 0.083 & 0.477 \\
 \toprule
 policy & value & 95\% CI & − ALL & 95\% CI & share of oracle & harm share \\
 \midrule
-ALL & -0.021 & [-0.052, 0.001] & 0.000 & [0.000, 0.000] & -1.031 & 0.510 \\
-GATE[agentstop\_logprob] & -0.010 & [-0.023, 0.000] & 0.011 & [-0.002, 0.030] & -0.488 & 0.213 \\
-GATE[item\_only] & -0.012 & [-0.036, 0.000] & 0.009 & [-0.004, 0.025] & -0.597 & 0.039 \\
-GATE[maniple\_style] & -0.005 & [-0.011, 0.002] & 0.016 & [-0.003, 0.047] & -0.222 & 0.277 \\
-GATE[no\_hidden] & -0.009 & [-0.028, 0.003] & 0.012 & [-0.000, 0.029] & -0.433 & 0.265 \\
-GATE[probe\_full] & -0.009 & [-0.021, 0.000] & 0.012 & [-0.005, 0.041] & -0.422 & 0.271 \\
-GATE[probe\_hidden] & -0.009 & [-0.021, 0.000] & 0.012 & [-0.005, 0.041] & -0.429 & 0.271 \\
-GATE[probe\_no\_state] & -0.009 & [-0.021, 0.001] & 0.012 & [-0.005, 0.041] & -0.419 & 0.265 \\
-NONE & 0.000 & [0.000, 0.000] & 0.021 & [-0.001, 0.052] & 0.000 & 0.000 \\
-ORACLE & 0.020 & [0.016, 0.025] & 0.041 & [0.022, 0.072] & 1.000 & 0.000 \\
-RANDOM\_SAME\_SIZE[probe\_full] & -0.009 & [-0.019, -0.000] & 0.012 & [-0.005, 0.041] & -0.432 & 0.265 \\
+ALL & 0.046 & [0.038, 0.054] & 0.000 & [0.000, 0.000] & 0.608 & 0.184 \\
+GATE[agentstop\_logprob] & 0.036 & [0.029, 0.043] & -0.010 & [-0.014, -0.006] & 0.480 & 0.156 \\
+GATE[item\_only] & 0.046 & [0.038, 0.054] & 0.000 & [-0.000, 0.001] & 0.611 & 0.184 \\
+GATE[maniple\_style] & 0.042 & [0.035, 0.050] & -0.003 & [-0.005, -0.002] & 0.565 & 0.149 \\
+GATE[no\_hidden] & 0.044 & [0.037, 0.052] & -0.001 & [-0.003, 0.000] & 0.590 & 0.154 \\
+GATE[probe\_full] & 0.039 & [0.031, 0.047] & -0.007 & [-0.010, -0.004] & 0.517 & 0.156 \\
+GATE[probe\_hidden] & 0.040 & [0.032, 0.048] & -0.006 & [-0.008, -0.003] & 0.531 & 0.158 \\
+GATE[probe\_no\_state] & 0.039 & [0.032, 0.048] & -0.006 & [-0.009, -0.004] & 0.525 & 0.158 \\
+NONE & 0.000 & [0.000, 0.000] & -0.046 & [-0.054, -0.038] & 0.000 & 0.000 \\
+ORACLE & 0.075 & [0.065, 0.087] & 0.029 & [0.024, 0.036] & 1.000 & 0.000 \\
+RANDOM\_SAME\_SIZE[probe\_full] & 0.038 & [0.031, 0.045] & -0.008 & [-0.011, -0.005] & 0.505 & 0.140 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -120,11 +120,11 @@ RANDOM\_SAME\_SIZE[probe\_full] & -0.009 & [-0.019, -0.000] & 0.012 & [-0.005, 0
 quantity & value \\
 \midrule
 branches / checkpoints & 240 / 30 \\
-Spearman(AEV\_LL, ΔResolved) [95\% CI] & -0.027 [-0.171, 0.145] \\
-share of ΔResolved = 0 & 0.867 \\
-Spearman(AEV\_LL, ΔF2P) [95\% CI] & -0.090 [-0.276, 0.106] \\
-TOP − BOTTOM resolved [95\% CI], McNemar p & 0.050 [-0.024, 0.154], 0.453 \\
-terminations by arm & {"ALL": {"credit\_cap": 38, "finished": 1, "format\_errors": 5, "max\_steps": 16}, "BOTTOM": {"credit\_cap": 30, "format\_errors": 8, "max\_steps": 19, "wall\_cap": 3}, "NONE": {"credit\_cap": 30, "finished": 1, "format\_errors": 9, "max\_steps": 20}, "TOP": {"credit\_cap": 39, "format\_errors": 5, "max\_steps": 14, "wall\_cap": 2}} \\
+Spearman(AEV\_LL, ΔResolved) [95\% CI] & 0.084 [-0.129, 0.291] \\
+share of ΔResolved = 0 & 0.833 \\
+Spearman(AEV\_LL, ΔF2P) [95\% CI] & 0.140 [-0.203, 0.425] \\
+TOP − BOTTOM resolved [95\% CI], McNemar p & -0.033 [-0.286, 0.076], 0.754 \\
+terminations by arm & {"ALL": {"context\_exceeded": 2, "finished": 29, "max\_steps": 29}, "BOTTOM": {"context\_exceeded": 2, "finished": 31, "max\_steps": 27}, "NONE": {"context\_exceeded": 3, "finished": 29, "max\_steps": 28}, "TOP": {"context\_exceeded": 6, "finished": 27, "max\_steps": 27}} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -136,7 +136,8 @@ terminations by arm & {"ALL": {"credit\_cap": 38, "finished": 1, "format\_errors
 \toprule
 other actor & items & Spearman & 95\% CI & sign agreement & harm rate (other) \\
 \midrule
-actor2-qwen25coder14b-lite3d-v1 & 354 & -0.124 & [-0.250, 0.013] & 0.463 & 0.195 \\
+actor2-qwen25coder14b-lite-v4 & 516 & 0.074 & [-0.049, 0.199] & 0.661 & 0.211 \\
+actor3-qwen3-8b-lite-v4 & 1274 & 0.125 & [0.047, 0.211] & 0.675 & 0.207 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -148,13 +149,13 @@ actor2-qwen25coder14b-lite3d-v1 & 354 & -0.124 & [-0.250, 0.013] & 0.463 & 0.195
 \toprule
 quantity & value \\
 \midrule
-issue\_gain\_mean & 0.142 \\
-low\_mem\_auroc[item\_only] & 0.461 \\
-low\_mem\_auroc[probe\_full] & 0.482 \\
-low\_mem\_auroc[self\_judge] & 0.554 \\
-low\_mem\_harm\_rate & 0.646 \\
-median\_lp\_without\_issue & -1.301 \\
-n\_tasks & 93 \\
+issue\_gain\_mean & 0.055 \\
+low\_mem\_auroc[item\_only] & 0.499 \\
+low\_mem\_auroc[probe\_full] & 0.592 \\
+low\_mem\_auroc[self\_judge] & 0.539 \\
+low\_mem\_harm\_rate & 0.207 \\
+median\_lp\_without\_issue & -1.251 \\
+n\_tasks & 288 \\
 \bottomrule
 \end{tabular}
 \end{table}

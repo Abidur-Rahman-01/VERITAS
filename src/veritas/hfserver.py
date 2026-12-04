@@ -18,6 +18,11 @@ from .config import ServerConfig
 
 EOS_TEXT = ("<|im_end|>", "<|endoftext|>", "<|eot_id|>", "</s>")
 
+# The shared prefix is encoded in chunks of this many tokens. The KV cache is the same as from one
+# pass, but peak activation memory scales with the chunk, not with the prefix: v4 checkpoints reach
+# 38k tokens, and a one-pass prefix of 36k already peaked at 15.9 of 16 GB (NF4, 8B).
+PREFILL_CHUNK = 4096
+
 
 def _normalise(messages: list[dict]) -> list[dict]:
     """Chat templates expect tool-call arguments as objects; OpenAI messages carry JSON strings."""
@@ -232,12 +237,14 @@ class HFModel:
         torch = self.torch
         length = min(common_prefix_length(sequences), min(len(s) for s in sequences) - 1)
         cache = DynamicCache()
-        if length > 0:
-            with torch.inference_mode():
+        with torch.inference_mode():
+            for start in range(0, max(length, 0), PREFILL_CHUNK):
+                end = min(length, start + PREFILL_CHUNK)
                 # Only the KV cache is needed: keep one logit row, not prefix x vocab.
                 self.model(
-                    torch.tensor([sequences[0][:length]], device=self.device),
+                    torch.tensor([sequences[0][start:end]], device=self.device),
                     past_key_values=cache, use_cache=True, logits_to_keep=1,
+                    cache_position=torch.arange(start, end, device=self.device),
                 )
         return length, cache
 

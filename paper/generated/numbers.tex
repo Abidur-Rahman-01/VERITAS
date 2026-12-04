@@ -4,293 +4,303 @@
 % gold resolved
 \newcommand{\vTasksGold}{291}
 % collect.jsonl rows
-\newcommand{\vRollouts}{195}
+\newcommand{\vRollouts}{291}
 % collect.jsonl tasks
-\newcommand{\vTasksCollected}{195}
+\newcommand{\vTasksCollected}{291}
 % collect.jsonl repos
 \newcommand{\vRepos}{11}
 % collect resolved
-\newcommand{\vResolved}{20}
+\newcommand{\vResolved}{105}
 % collect resolve rate
-\newcommand{\vResolvedRate}{10.3\%}
+\newcommand{\vResolvedRate}{36.1\%}
 % collect termination credit_cap
-\newcommand{\vTermCreditCap}{105}
+\newcommand{\vTermCreditCap}{0}
 % collect termination max_steps
-\newcommand{\vTermMaxSteps}{42}
+\newcommand{\vTermMaxSteps}{132}
 % collect termination format_errors
-\newcommand{\vTermFormatErrors}{45}
+\newcommand{\vTermFormatErrors}{0}
 % collect termination finished
-\newcommand{\vTermFinished}{3}
+\newcommand{\vTermFinished}{154}
+% collect termination context_exceeded
+\newcommand{\vTermContextExceeded}{5}
 % collect format_errors share
-\newcommand{\vFormatErrorShare}{23.1\%}
+\newcommand{\vFormatErrorShare}{0.0\%}
+% checkpoints/*.json
+\newcommand{\vCheckpointsExported}{573}
+% labels/*.json
+\newcommand{\vCheckpointsLabelled}{573}
+% exported - labelled
+\newcommand{\vCheckpointsUnlabelled}{0}
 % report RQ1.n_checkpoints_with_subsets
-\newcommand{\vCheckpoints}{155}
+\newcommand{\vCheckpoints}{570}
 % report RQ1.n_items
-\newcommand{\vItems}{364}
+\newcommand{\vItems}{1{,}274}
 % split counts
-\newcommand{\vSplitTrain}{275}
+\newcommand{\vSplitTrain}{291}
 % RQ1.harm_rate_H1a.rate
-\newcommand{\vHarm}{57.1\%}
+\newcommand{\vHarm}{21.7\%}
 % RQ1.harm_rate_H1a.ci95
-\newcommand{\vHarmCI}{[51.9\%, 63.4\%]}
+\newcommand{\vHarmCI}{[18.8\%, 24.0\%]}
 % H1b rate
-\newcommand{\vNonMono}{33.8\%}
+\newcommand{\vNonMono}{60.8\%}
 % H1b ci
-\newcommand{\vNonMonoCI}{[28.2\%, 40.3\%]}
+\newcommand{\vNonMonoCI}{[58.0\%, 68.3\%]}
 % H1b n
-\newcommand{\vMultiCkpt}{154}
+\newcommand{\vMultiCkpt}{566}
 % H1b best_proper_subset
-\newcommand{\vBestProperSubset}{52}
+\newcommand{\vBestProperSubset}{344}
 % H1b best_empty
-\newcommand{\vBestEmpty}{56}
+\newcommand{\vBestEmpty}{38}
 % H1b best_all
-\newcommand{\vBestAll}{46}
+\newcommand{\vBestAll}{184}
 % best_empty / n
-\newcommand{\vBestEmptyShare}{36\%}
+\newcommand{\vBestEmptyShare}{7\%}
+% best_all / n
+\newcommand{\vBestAllShare}{33\%}
 % RQ1.mean_interaction
-\newcommand{\vInteraction}{0.056}
+\newcommand{\vInteraction}{$-$0.059}
 % by_family.F1.n
-\newcommand{\vNFOne}{31}
+\newcommand{\vNFOne}{101}
 % by_family.F1.harm_rate
-\newcommand{\vHarmFOne}{55\%}
+\newcommand{\vHarmFOne}{27\%}
 % by_family.F1.mean_aev
-\newcommand{\vMeanFOne}{$-$0.102}
+\newcommand{\vMeanFOne}{0.101}
 % by_family.F2.n
-\newcommand{\vNFTwo}{15}
+\newcommand{\vNFTwo}{29}
 % by_family.F2.harm_rate
-\newcommand{\vHarmFTwo}{73\%}
+\newcommand{\vHarmFTwo}{41\%}
 % by_family.F2.mean_aev
-\newcommand{\vMeanFTwo}{$-$0.205}
+\newcommand{\vMeanFTwo}{0.057}
 % by_family.F3.n
-\newcommand{\vNFThree}{8}
+\newcommand{\vNFThree}{6}
 % by_family.F3.harm_rate
-\newcommand{\vHarmFThree}{88\%}
+\newcommand{\vHarmFThree}{50\%}
 % by_family.F3.mean_aev
-\newcommand{\vMeanFThree}{$-$0.472}
+\newcommand{\vMeanFThree}{0.000}
 % by_family.F4.n
-\newcommand{\vNFFour}{3}
+\newcommand{\vNFFour}{5}
 % by_family.F4.harm_rate
-\newcommand{\vHarmFFour}{100\%}
+\newcommand{\vHarmFFour}{20\%}
 % by_family.F4.mean_aev
-\newcommand{\vMeanFFour}{$-$0.187}
+\newcommand{\vMeanFFour}{0.019}
 % by_family.F5.n
-\newcommand{\vNFFive}{153}
+\newcommand{\vNFFive}{565}
 % by_family.F5.harm_rate
-\newcommand{\vHarmFFive}{54\%}
+\newcommand{\vHarmFFive}{20\%}
 % by_family.F5.mean_aev
-\newcommand{\vMeanFFive}{$-$0.024}
+\newcommand{\vMeanFFive}{0.047}
 % by_family.F6.n
-\newcommand{\vNFSix}{154}
+\newcommand{\vNFSix}{568}
 % by_family.F6.harm_rate
-\newcommand{\vHarmFSix}{56\%}
+\newcommand{\vHarmFSix}{21\%}
 % by_family.F6.mean_aev
-\newcommand{\vMeanFSix}{$-$0.014}
+\newcommand{\vMeanFSix}{0.042}
 % BSG a
 \newcommand{\vBsgDiscVal}{0}
 % BSG a+b
-\newcommand{\vBsgDisc}{14}
+\newcommand{\vBsgDisc}{0}
 % BSG c
-\newcommand{\vBsgNondiscVal}{6}
+\newcommand{\vBsgNondiscVal}{21}
 % BSG c+d
-\newcommand{\vBsgNondisc}{19}
+\newcommand{\vBsgNondisc}{29}
 % BSG fisher p
-\newcommand{\vBsgP}{0.027}
+\newcommand{\vBsgP}{1.000}
 % ext secondary
-\newcommand{\vBsgPHolm}{0.054}
+\newcommand{\vBsgPHolm}{1.000}
 % ext secondary
-\newcommand{\vMemPHolm}{0.006}
+\newcommand{\vMemPHolm}{0.831}
 % low-mem harm
-\newcommand{\vHarmLowMem}{65\%}
+\newcommand{\vHarmLowMem}{21\%}
 % high-mem harm
-\newcommand{\vHarmHighMem}{49\%}
+\newcommand{\vHarmHighMem}{23\%}
 % ext secondary
-\newcommand{\vObsPHolm}{0.145}
+\newcommand{\vObsPHolm}{0.027}
 % ext actor1 median
-\newcommand{\vMedianA}{$-$0.005}
+\newcommand{\vMedianA}{0.025}
 % ext actor1 n
-\newcommand{\vNA}{364}
+\newcommand{\vNA}{1{,}274}
 % actor1 tau=0.0 harm
-\newcommand{\vHarmAZero}{57.1\%}
+\newcommand{\vHarmAZero}{21.7\%}
 % actor1 tau=0.0 help
-\newcommand{\vHelpAZero}{42.9\%}
+\newcommand{\vHelpAZero}{78.3\%}
 % actor1 tau=0.0 ratio
-\newcommand{\vRatioAZero}{1.33}
+\newcommand{\vRatioAZero}{0.28}
 % actor1 ratio ci
-\newcommand{\vRatioAZeroCI}{[1.08, 1.73]}
+\newcommand{\vRatioAZeroCI}{[0.24, 0.32]}
 % actor1 tau=0.02 harm
-\newcommand{\vHarmATwo}{33.8\%}
+\newcommand{\vHarmATwo}{8.9\%}
 % actor1 tau=0.02 help
-\newcommand{\vHelpATwo}{18.1\%}
+\newcommand{\vHelpATwo}{55.8\%}
 % actor1 tau=0.02 ratio
-\newcommand{\vRatioATwo}{1.86}
+\newcommand{\vRatioATwo}{0.16}
 % actor1 ratio ci
-\newcommand{\vRatioATwoCI}{[1.41, 2.91]}
+\newcommand{\vRatioATwoCI}{[0.11, 0.21]}
 % actor1 tau=0.05 harm
-\newcommand{\vHarmAFive}{18.4\%}
+\newcommand{\vHarmAFive}{2.4\%}
 % actor1 tau=0.05 help
-\newcommand{\vHelpAFive}{4.7\%}
+\newcommand{\vHelpAFive}{28.9\%}
 % actor1 tau=0.05 ratio
-\newcommand{\vRatioAFive}{3.94}
+\newcommand{\vRatioAFive}{0.08}
 % actor1 ratio ci
-\newcommand{\vRatioAFiveCI}{[2.08, 11.01]}
+\newcommand{\vRatioAFiveCI}{[0.05, 0.10]}
 % ext actor2 median
-\newcommand{\vMedianB}{0.012}
+\newcommand{\vMedianB}{0.007}
 % ext actor2 n
-\newcommand{\vNB}{354}
+\newcommand{\vNB}{516}
 % actor2 tau=0.0 harm
-\newcommand{\vHarmBZero}{19.5\%}
+\newcommand{\vHarmBZero}{21.1\%}
 % actor2 tau=0.0 help
-\newcommand{\vHelpBZero}{80.5\%}
+\newcommand{\vHelpBZero}{78.9\%}
 % actor2 tau=0.0 ratio
-\newcommand{\vRatioBZero}{0.24}
+\newcommand{\vRatioBZero}{0.27}
 % actor2 ratio ci
-\newcommand{\vRatioBZeroCI}{[0.20, 0.31]}
+\newcommand{\vRatioBZeroCI}{[0.21, 0.35]}
 % actor2 tau=0.02 harm
-\newcommand{\vHarmBTwo}{3.1\%}
+\newcommand{\vHarmBTwo}{2.7\%}
 % actor2 tau=0.02 help
-\newcommand{\vHelpBTwo}{39.0\%}
+\newcommand{\vHelpBTwo}{20.5\%}
 % actor2 tau=0.02 ratio
-\newcommand{\vRatioBTwo}{0.08}
+\newcommand{\vRatioBTwo}{0.13}
 % actor2 ratio ci
-\newcommand{\vRatioBTwoCI}{[0.02, 0.15]}
+\newcommand{\vRatioBTwoCI}{[0.04, 0.23]}
 % actor2 tau=0.05 harm
-\newcommand{\vHarmBFive}{0.6\%}
+\newcommand{\vHarmBFive}{0.0\%}
 % actor2 tau=0.05 help
-\newcommand{\vHelpBFive}{14.4\%}
+\newcommand{\vHelpBFive}{5.4\%}
 % actor2 tau=0.05 ratio
-\newcommand{\vRatioBFive}{0.04}
+\newcommand{\vRatioBFive}{0.00}
 % actor2 ratio ci
-\newcommand{\vRatioBFiveCI}{[0.00, 0.09]}
+\newcommand{\vRatioBFiveCI}{[0.00, 0.00]}
 % ext actor3 median
-\newcommand{\vMedianC}{\textbf{??}}
+\newcommand{\vMedianC}{0.028}
 % ext actor3 n
-\newcommand{\vNC}{\textbf{??}}
+\newcommand{\vNC}{1{,}274}
 % actor3 tau=0.0 harm
-\newcommand{\vHarmCZero}{\textbf{??}}
+\newcommand{\vHarmCZero}{20.7\%}
 % actor3 tau=0.0 help
-\newcommand{\vHelpCZero}{\textbf{??}}
+\newcommand{\vHelpCZero}{79.3\%}
 % actor3 tau=0.0 ratio
-\newcommand{\vRatioCZero}{\textbf{??}}
+\newcommand{\vRatioCZero}{0.26}
 % actor3 ratio ci
-\newcommand{\vRatioCZeroCI}{\textbf{??}}
+\newcommand{\vRatioCZeroCI}{[0.22, 0.36]}
 % actor3 tau=0.02 harm
-\newcommand{\vHarmCTwo}{\textbf{??}}
+\newcommand{\vHarmCTwo}{7.9\%}
 % actor3 tau=0.02 help
-\newcommand{\vHelpCTwo}{\textbf{??}}
+\newcommand{\vHelpCTwo}{58.7\%}
 % actor3 tau=0.02 ratio
-\newcommand{\vRatioCTwo}{\textbf{??}}
+\newcommand{\vRatioCTwo}{0.14}
 % actor3 ratio ci
-\newcommand{\vRatioCTwoCI}{\textbf{??}}
+\newcommand{\vRatioCTwoCI}{[0.11, 0.21]}
 % actor3 tau=0.05 harm
-\newcommand{\vHarmCFive}{\textbf{??}}
+\newcommand{\vHarmCFive}{1.6\%}
 % actor3 tau=0.05 help
-\newcommand{\vHelpCFive}{\textbf{??}}
+\newcommand{\vHelpCFive}{29.9\%}
 % actor3 tau=0.05 ratio
-\newcommand{\vRatioCFive}{\textbf{??}}
+\newcommand{\vRatioCFive}{0.05}
 % actor3 ratio ci
-\newcommand{\vRatioCFiveCI}{\textbf{??}}
+\newcommand{\vRatioCFiveCI}{[0.03, 0.09]}
 % noise_floor.noise_sd
-\newcommand{\vNoiseSD}{\textbf{??}}
+\newcommand{\vNoiseSD}{0.0742}
 % noise_floor.tau_star
-\newcommand{\vTauStar}{\textbf{??}}
+\newcommand{\vTauStar}{0.145}
 % noise_floor.harm_beyond
-\newcommand{\vHarmBeyond}{\textbf{??}}
+\newcommand{\vHarmBeyond}{0.2\%}
 % noise_floor.help_beyond
-\newcommand{\vHelpBeyond}{\textbf{??}}
+\newcommand{\vHelpBeyond}{5.7\%}
 % reliability actor1:standard spearman
-\newcommand{\vRelRetest}{\textbf{??}}
+\newcommand{\vRelRetest}{1.00}
 % reliability actor1:standard ci
-\newcommand{\vRelRetestCI}{\textbf{??}}
+\newcommand{\vRelRetestCI}{[1.00, 1.00]}
 % reliability actor1:standard n
-\newcommand{\vRelRetestN}{\textbf{??}}
+\newcommand{\vRelRetestN}{1{,}274}
 % reliability actor1:standard sign
-\newcommand{\vRelRetestSign}{\textbf{??}}
+\newcommand{\vRelRetestSign}{100\%}
 % reliability actor1:format spearman
-\newcommand{\vRelFormat}{\textbf{??}}
+\newcommand{\vRelFormat}{0.54}
 % reliability actor1:format ci
-\newcommand{\vRelFormatCI}{\textbf{??}}
+\newcommand{\vRelFormatCI}{[0.48, 0.60]}
 % reliability actor1:format n
-\newcommand{\vRelFormatN}{\textbf{??}}
+\newcommand{\vRelFormatN}{1{,}274}
 % reliability actor1:format sign
-\newcommand{\vRelFormatSign}{\textbf{??}}
+\newcommand{\vRelFormatSign}{78\%}
 % reliability actor1:paraphrase spearman
-\newcommand{\vRelPara}{\textbf{??}}
+\newcommand{\vRelPara}{0.81}
 % reliability actor1:paraphrase ci
-\newcommand{\vRelParaCI}{\textbf{??}}
+\newcommand{\vRelParaCI}{[0.77, 0.84]}
 % reliability actor1:paraphrase n
-\newcommand{\vRelParaN}{\textbf{??}}
+\newcommand{\vRelParaN}{1{,}205}
 % reliability actor1:paraphrase sign
-\newcommand{\vRelParaSign}{\textbf{??}}
+\newcommand{\vRelParaSign}{85\%}
 % reliability actor3:format spearman
-\newcommand{\vRelFormatC}{\textbf{??}}
+\newcommand{\vRelFormatC}{0.54}
 % reliability actor3:format ci
-\newcommand{\vRelFormatCCI}{\textbf{??}}
+\newcommand{\vRelFormatCCI}{[0.48, 0.60]}
 % reliability actor3:format n
-\newcommand{\vRelFormatCN}{\textbf{??}}
+\newcommand{\vRelFormatCN}{1{,}274}
 % reliability actor3:format sign
-\newcommand{\vRelFormatCSign}{\textbf{??}}
+\newcommand{\vRelFormatCSign}{79\%}
 % cross actor1~actor2 spearman
-\newcommand{\vXAB}{$-$0.12}
+\newcommand{\vXAB}{0.07}
 % cross actor1~actor2 ci
-\newcommand{\vXABCI}{[$-$0.25, 0.01]}
+\newcommand{\vXABCI}{[$-$0.05, 0.20]}
 % cross actor1~actor2 n
-\newcommand{\vXABN}{354}
+\newcommand{\vXABN}{516}
 % cross actor1~actor2 sign
-\newcommand{\vXABSign}{46\%}
+\newcommand{\vXABSign}{66\%}
 % cross actor1~actor3 spearman
-\newcommand{\vXAC}{\textbf{??}}
+\newcommand{\vXAC}{0.13}
 % cross actor1~actor3 ci
-\newcommand{\vXACCI}{\textbf{??}}
+\newcommand{\vXACCI}{[0.05, 0.21]}
 % cross actor1~actor3 n
-\newcommand{\vXACN}{\textbf{??}}
+\newcommand{\vXACN}{1{,}274}
 % cross actor1~actor3 sign
-\newcommand{\vXACSign}{\textbf{??}}
+\newcommand{\vXACSign}{68\%}
 % cross actor2~actor3 spearman
-\newcommand{\vXBC}{\textbf{??}}
+\newcommand{\vXBC}{0.30}
 % cross actor2~actor3 ci
-\newcommand{\vXBCCI}{\textbf{??}}
+\newcommand{\vXBCCI}{[0.17, 0.42]}
 % cross actor2~actor3 n
-\newcommand{\vXBCN}{\textbf{??}}
+\newcommand{\vXBCN}{516}
 % cross actor2~actor3 sign
-\newcommand{\vXBCSign}{\textbf{??}}
+\newcommand{\vXBCSign}{75\%}
 % disattenuated a1~a3
-\newcommand{\vXACDis}{\textbf{??}}
+\newcommand{\vXACDis}{0.23}
 % paraphrase excluded
-\newcommand{\vParaExcluded}{\textbf{??}}
+\newcommand{\vParaExcluded}{69}
 % paraphrase items
-\newcommand{\vParaTotal}{\textbf{??}}
+\newcommand{\vParaTotal}{1{,}274}
 % actor1:placebo_crosstask harm
-\newcommand{\vPlXHarm}{\textbf{??}}
+\newcommand{\vPlXHarm}{17.6\%}
 % actor1:placebo_crosstask harm ci
-\newcommand{\vPlXHarmCI}{\textbf{??}}
+\newcommand{\vPlXHarmCI}{[12.7\%, 22.0\%]}
 % actor1:placebo_crosstask rho
-\newcommand{\vPlXRho}{\textbf{??}}
+\newcommand{\vPlXRho}{0.56}
 % actor1:placebo_crosstask rho ci
-\newcommand{\vPlXRhoCI}{\textbf{??}}
+\newcommand{\vPlXRhoCI}{[0.50, 0.62]}
 % actor1:placebo_crosstask content
-\newcommand{\vPlXContent}{\textbf{??}}
+\newcommand{\vPlXContent}{$-$0.0092}
 % actor1:placebo_crosstask content ci
-\newcommand{\vPlXContentCI}{\textbf{??}}
+\newcommand{\vPlXContentCI}{[$-$0.0154, $-$0.0035]}
 % actor1:placebo_crosstask above
-\newcommand{\vPlXAbove}{\textbf{??}}
+\newcommand{\vPlXAbove}{47\%}
 % actor1:placebo_length harm
-\newcommand{\vPlLHarm}{\textbf{??}}
+\newcommand{\vPlLHarm}{24.3\%}
 % actor1:placebo_length harm ci
-\newcommand{\vPlLHarmCI}{\textbf{??}}
+\newcommand{\vPlLHarmCI}{[19.2\%, 29.2\%]}
 % actor1:placebo_length rho
-\newcommand{\vPlLRho}{\textbf{??}}
+\newcommand{\vPlLRho}{0.58}
 % actor1:placebo_length rho ci
-\newcommand{\vPlLRhoCI}{\textbf{??}}
+\newcommand{\vPlLRhoCI}{[0.51, 0.63]}
 % actor1:placebo_length content
-\newcommand{\vPlLContent}{\textbf{??}}
+\newcommand{\vPlLContent}{0.0102}
 % actor1:placebo_length content ci
-\newcommand{\vPlLContentCI}{\textbf{??}}
+\newcommand{\vPlLContentCI}{[0.0041, 0.0160]}
 % actor1:placebo_length above
-\newcommand{\vPlLAbove}{\textbf{??}}
+\newcommand{\vPlLAbove}{58\%}
 % edit changed vs full
-\newcommand{\vEditChVsFull}{\textbf{??}}
+\newcommand{\vEditChVsFull}{0.44}
 % edit changed harm
-\newcommand{\vEditChHarm}{\textbf{??}}
+\newcommand{\vEditChHarm}{29.9\%}
 % edit changed a1~a3 spearman
 \newcommand{\vEditChXAC}{\textbf{??}}
 % edit changed a1~a3 ci
@@ -300,9 +310,9 @@
 % edit changed a1~a3 sign
 \newcommand{\vEditChXACSign}{\textbf{??}}
 % edit new vs full
-\newcommand{\vEditNewVsFull}{\textbf{??}}
+\newcommand{\vEditNewVsFull}{0.46}
 % edit new harm
-\newcommand{\vEditNewHarm}{\textbf{??}}
+\newcommand{\vEditNewHarm}{30.0\%}
 % edit new a1~a3 spearman
 \newcommand{\vEditNewXAC}{\textbf{??}}
 % edit new a1~a3 ci
@@ -316,122 +326,123 @@
 % RQ2 n_checkpoints
 \newcommand{\vValCkpt}{30}
 % RQ2 spearman
-\newcommand{\vHtwo}{$-$0.027}
+\newcommand{\vHtwo}{0.084}
 % RQ2 ci
-\newcommand{\vHtwoCI}{[$-$0.17, 0.14]}
+\newcommand{\vHtwoCI}{[$-$0.13, 0.29]}
 % RQ2 pairs
 \newcommand{\vHtwoN}{90}
 % RQ2 share zero
-\newcommand{\vHtwoZero}{87\%}
+\newcommand{\vHtwoZero}{83\%}
 % RQ2 f2p
-\newcommand{\vFtwoP}{$-$0.090}
+\newcommand{\vFtwoP}{0.140}
 % RQ2 f2p ci
-\newcommand{\vFtwoPCI}{[$-$0.28, 0.11]}
+\newcommand{\vFtwoPCI}{[$-$0.20, 0.43]}
 % top rate
-\newcommand{\vTopRate}{16.7\%}
+\newcommand{\vTopRate}{40.0\%}
 % bottom rate
-\newcommand{\vBottomRate}{11.7\%}
+\newcommand{\vBottomRate}{43.3\%}
 % mcnemar p
-\newcommand{\vTopBottomP}{0.45}
+\newcommand{\vTopBottomP}{0.75}
 % rq2_extended primary ci90
-\newcommand{\vHtwoCININETY}{[$-$0.15, 0.12]}
+\newcommand{\vHtwoCININETY}{[$-$0.10, 0.26]}
 % no cap rho
-\newcommand{\vHtwoNoCap}{0.22}
+\newcommand{\vHtwoNoCap}{0.08}
 % no cap ci
-\newcommand{\vHtwoNoCapCI}{[$-$0.30, 0.76]}
+\newcommand{\vHtwoNoCapCI}{[$-$0.13, 0.29]}
 % no cap n
-\newcommand{\vHtwoNoCapN}{21}
+\newcommand{\vHtwoNoCapN}{90}
 % nonzero rho
-\newcommand{\vHtwoNonzero}{0.05}
+\newcommand{\vHtwoNonzero}{0.08}
 % nonzero n
-\newcommand{\vHtwoNonzeroN}{12}
+\newcommand{\vHtwoNonzeroN}{15}
 % nonzero ci
-\newcommand{\vHtwoNonzeroCI}{[$-$0.51, 0.76]}
+\newcommand{\vHtwoNonzeroCI}{[$-$0.47, 0.56]}
 % gold-file rho
-\newcommand{\vHtwoGold}{\textbf{??}}
+\newcommand{\vHtwoGold}{$-$0.51}
 % gold-file n
-\newcommand{\vHtwoGoldN}{\textbf{??}}
+\newcommand{\vHtwoGoldN}{6}
 % off-gold rho
-\newcommand{\vHtwoOffGold}{\textbf{??}}
+\newcommand{\vHtwoOffGold}{0.12}
 % off-gold n
-\newcommand{\vHtwoOffGoldN}{\textbf{??}}
+\newcommand{\vHtwoOffGoldN}{84}
 % edit changed rho
-\newcommand{\vHtwoEdit}{\textbf{??}}
+\newcommand{\vHtwoEdit}{$-$0.02}
 % edit changed ci
-\newcommand{\vHtwoEditCI}{\textbf{??}}
+\newcommand{\vHtwoEditCI}{[$-$0.25, 0.21]}
 % edit changed n
-\newcommand{\vHtwoEditN}{0}
+\newcommand{\vHtwoEditN}{60}
 % top/bottom rho
-\newcommand{\vHtwoTB}{0.08}
+\newcommand{\vHtwoTB}{0.14}
 % offline rq3 probe_full
-\newcommand{\vAucProbe}{0.553}
+\newcommand{\vAucProbe}{0.594}
 % offline rq3 probe_full ci
-\newcommand{\vAucProbeCI}{[0.47, 0.64]}
+\newcommand{\vAucProbeCI}{[0.55, 0.64]}
 % offline rq3 probe_hidden
-\newcommand{\vAucProbeHidden}{0.554}
+\newcommand{\vAucProbeHidden}{0.595}
 % offline rq3 probe_hidden ci
-\newcommand{\vAucProbeHiddenCI}{[0.47, 0.64]}
+\newcommand{\vAucProbeHiddenCI}{[0.55, 0.64]}
 % offline rq3 no_hidden
-\newcommand{\vAucNoHidden}{0.470}
+\newcommand{\vAucNoHidden}{0.581}
 % offline rq3 no_hidden ci
-\newcommand{\vAucNoHiddenCI}{[0.38, 0.55]}
+\newcommand{\vAucNoHiddenCI}{[0.53, 0.62]}
 % offline rq3 maniple_style
-\newcommand{\vAucManiple}{0.476}
+\newcommand{\vAucManiple}{0.576}
 % offline rq3 maniple_style ci
-\newcommand{\vAucManipleCI}{[0.39, 0.56]}
+\newcommand{\vAucManipleCI}{[0.53, 0.62]}
 % offline rq3 self_judge
-\newcommand{\vAucSelfJudge}{0.534}
+\newcommand{\vAucSelfJudge}{0.527}
 % offline rq3 self_judge ci
-\newcommand{\vAucSelfJudgeCI}{[0.45, 0.62]}
+\newcommand{\vAucSelfJudgeCI}{[0.48, 0.57]}
 % offline rq3 sherloc_verifier
-\newcommand{\vAucSherloc}{0.535}
+\newcommand{\vAucSherloc}{0.531}
 % offline rq3 sherloc_verifier ci
-\newcommand{\vAucSherlocCI}{[0.45, 0.62]}
+\newcommand{\vAucSherlocCI}{[0.49, 0.58]}
 % offline rq3 agentstop_logprob
-\newcommand{\vAucAgentStop}{0.501}
+\newcommand{\vAucAgentStop}{0.476}
 % offline rq3 agentstop_logprob ci
-\newcommand{\vAucAgentStopCI}{[0.42, 0.58]}
+\newcommand{\vAucAgentStopCI}{[0.43, 0.52]}
 % offline rq3 length_only
-\newcommand{\vAucLength}{0.535}
+\newcommand{\vAucLength}{0.471}
 % offline rq3 length_only ci
-\newcommand{\vAucLengthCI}{[0.46, 0.60]}
+\newcommand{\vAucLengthCI}{[0.43, 0.51]}
 % offline rq3 item_only
-\newcommand{\vAucItemOnly}{0.477}
+\newcommand{\vAucItemOnly}{0.535}
 % offline rq3 item_only ci
-\newcommand{\vAucItemOnlyCI}{[0.38, 0.56]}
+\newcommand{\vAucItemOnlyCI}{[0.49, 0.58]}
 % probe p_null
-\newcommand{\vAucProbeP}{0.041}
+\newcommand{\vAucProbeP}{0.001}
 % LORO probe
-\newcommand{\vAucProbeLoro}{0.521}
+\newcommand{\vAucProbeLoro}{0.608}
 % policy ALL
-\newcommand{\vPolAll}{$-$0.021}
+\newcommand{\vPolAll}{0.046}
 % policy ALL ci
-\newcommand{\vPolAllCI}{[$-$0.052, 0.001]}
+\newcommand{\vPolAllCI}{[0.038, 0.054]}
 % policy NONE
 \newcommand{\vPolNone}{0.000}
 % policy NONE ci
 \newcommand{\vPolNoneCI}{[0.000, 0.000]}
 % policy ORACLE
-\newcommand{\vPolOracle}{0.020}
+\newcommand{\vPolOracle}{0.075}
 % policy ORACLE ci
-\newcommand{\vPolOracleCI}{[0.016, 0.025]}
+\newcommand{\vPolOracleCI}{[0.065, 0.087]}
 % policy GATE[probe_full]
-\newcommand{\vPolGate}{$-$0.009}
+\newcommand{\vPolGate}{0.039}
 % policy GATE[probe_full] ci
-\newcommand{\vPolGateCI}{[$-$0.021, 0.000]}
+\newcommand{\vPolGateCI}{[0.031, 0.047]}
 % policy RANDOM_SAME_SIZE[probe_full]
-\newcommand{\vPolRandom}{$-$0.009}
+\newcommand{\vPolRandom}{0.038}
 % policy RANDOM_SAME_SIZE[probe_full] ci
-\newcommand{\vPolRandomCI}{[$-$0.019, $-$0.000]}
+\newcommand{\vPolRandomCI}{[0.031, 0.045]}
 % policy GATE[maniple_style]
-\newcommand{\vPolGateManiple}{$-$0.005}
+\newcommand{\vPolGateManiple}{0.042}
 % policy GATE[maniple_style] ci
-\newcommand{\vPolGateManipleCI}{[$-$0.011, 0.002]}
+\newcommand{\vPolGateManipleCI}{[0.035, 0.050]}
 % NONE - ALL ci
-\newcommand{\vNoneMinusAllCI}{[$-$0.001, 0.052]}
+\newcommand{\vNoneMinusAllCI}{[$-$0.054, $-$0.038]}
 % learning curve min
-\newcommand{\vCurveMin}{0.47}
+\newcommand{\vCurveMin}{0.54}
 % learning curve max
-\newcommand{\vCurveMax}{0.60}
+\newcommand{\vCurveMax}{0.59}
 % memorization low harm
-\newcommand{\vLowMemHarm}{64.6\%}
+\newcommand{\vLowMemHarm}{20.7\%}
+\newcommand{\vProvisional}{no}

@@ -49,6 +49,10 @@ re-runs; the hash chain is verified before any phase starts.
 | D10 | RQ4 confirmation rollouts | Exact offline policy evaluation in AEV_LL units | Budget | Reported as an estimation result, not a resolved-per-credit test. |
 | D11 | RQ2 as specified | 30 checkpoints × 4 arms × 2 seeds, 4 workers; **secondary outcome (FAIL_TO_PASS pass fraction) declared on 2026-11-24, before any main-study validation branch ran** | Binary resolution at ≈10% base rate gives mostly-zero deltas | Primary H2 stays ΔResolved; secondary reported with its own CI. Wall-clock caps reported per arm. |
 | D12 | H1b index (§4.3c): best subset is a strict subset | Reported as written **and** a stricter P1-faithful share (≥2 families, best = proper non-empty subset); verdict uses the stricter one | "Nothing is best" is harm, not non-monotonicity | Both in `tables.md` (tab:h1b). |
+| D13 | Agent harness as trained (OpenHands) | **v4 (reported study):** OpenHands-0.53 CodeAct format reproduced (system prompt, `swe_default.j2`, bare `<function=...>` calls, observations as user turns, `think` tool), 100 steps, 2,048 tokens per reply, 49,152-token context with observation masking at 36,864 (keep last 10), incremental cost accounting. Supersedes D4 for v4 | v3 diagnostics: 8.5% resolved, 55% of rollouts ended on the cost cap, 23% on format errors; v1-v3 ran the actor off its training distribution (section 16) | Decided 2026-11-28 by the user after the v2/v3 results were known; justified by harness diagnostics only. v1-v3 kept and reported as pilots. v4: 36.1% resolved, no format-error or cost-cap endings. |
+| D14 | One precision in every phase | **v4:** rollouts and AEV scoring on vLLM 0.32 with FP8 weights and FP8 KV cache; hidden-state features (RQ3 inputs only) on the HF server in NF4. Supersedes D3 for v4 | 100-turn rollouts with HF `generate` would need about 60 GPU-hours for collection; vLLM has no NF4 and exposes no hidden states | The actor that acts is the actor that values evidence. RQ3 features come from the same weights at a different precision. Actor 3 on the same vLLM settings; actor 2 stays NF4 on HF with a 24,576-token context (longer checkpoints not scored). |
+| D15 | Every labelled unit completes | **v4:** 3 of 573 label units failed on 2026-11-29 (one dropped vLLM connection; two binary, non-UTF-8 resolved-rollout references) and were **retried on 2026-12-02** after the `refset` fix: 573/573 labelled | `veritas label` exits 0 when units fail, so the pipeline had continued | The retry used the same config, weights and server; the two sphinx checkpoints are labelled against the gold reference only (the binary rollout reference is not applicable). Self-judge and verifier were run for the same 3 checkpoints (3/3 each). The RQ2 validation plan (drawn on 2026-11-29 from 570 labels) is unchanged. |
+| D16 | RQ2 with 4 workers | **v4:** 3 workers, 30 checkpoints x 4 arms x 2 seeds | Same worker count as v4 collection (`COLLECT_WORKERS=3` in `pipeline_v4.sh`) | No branch ended on the cost cap (incremental accounting), so the no-cost-cap sensitivity analysis equals the primary analysis. |
 
 ## 4. Bugs found and fixed during the run (none altered collected data)
 
@@ -293,3 +297,33 @@ that rollout reference is skipped and the gold reference is kept. It changes no 
 The three checkpoints are reported as missing (0.5% of checkpoints), not imputed. Open
 limitation: resolved-rollout references can contain the agent's scratch files (e.g.
 `debug_all.py`); not changed mid-run, so that all labels share one reference rule.
+
+**v4 run log, 2026-12-02.** Paused by the user on 11-30 at step 10, resumed 12-02 12:45
+(`resume_v4.sh`; ledgers verified). Checks while step 10 ran: no unit errors in the scorer run
+(3 checkpoints without evidence items are skipped by design); the three failed label units were
+retried (D15); actor 2/3 weight shards complete and untruncated. **Feature extraction memory
+(before step 11 started):** v4 checkpoints reach 38,068 prompt tokens, above the 33k-36k smoke
+checkpoints that already peaked at 15.9 of 16 GB, so `hfserver._prefix_cache` now encodes the
+shared prefix in 4,096-token chunks (`PREFILL_CHUNK`). The KV cache is the same as from one pass;
+`tests/test_hfserver.py::test_chunked_prefill_equals_one_pass` checks that scores and features with
+7-token chunks equal the one-pass values and a full recomputation. No v4 feature had been computed
+before the change, so all v4 features share one code path. The analysis steps 17-21 were dry-run
+on a shadow copy of the run (no writes to the run): `analyze`, `paper`, `extended` and `macros` run
+on v4 data; `offline report` needs the step-11 features.
+
+
+**v4 run log, 2026-12-03/04.** Step 10 (actor-1 variants): 6 x 573 units; one
+`placebo_length` unit failed on a dropped vLLM connection (`RemoteProtocolError`) and was retried,
+0 failed. **Ops bug:** `supervise_v4.sh` and `resume_v4.sh` tested `tmux has-session -t v4`,
+which prefix-matches the supervisor's own session `v4sup`, so the supervisor never auto-resumed
+after an ABORT; both now use the exact target `=v4`. Steps 11-15: 0 failed units (features
+573/573, peak GPU memory 15.9 of 16 GB with chunked prefill). Step 16 (actor-2 cross-label, HF
+NF4 Qwen2.5-Coder-14B, 2 workers): 6 units hit the 900 s client timeout (`ReadTimeout`) when two
+long checkpoints were queued on the single server. `veritas cross-label` exits 0 with failed
+units, so the pipeline went on to step 17; it was stopped before step 17 wrote anything, and
+`pipeline_v4.sh` now treats any `"failed": N>0` in a step summary as a failure (except
+collect/validate). The 6 units were retried with 1 worker (the timeout is part of the config
+digest and was not changed): 4 recovered; `matplotlib__matplotlib-25332__10__2` and
+`scikit-learn__scikit-learn-14092__10__2` still exceed 900 s for a single request (contexts near
+A2's 24,576-token limit with GPU memory at 15.9 of 16 GB) and are reported as missing actor-2
+labels (2/573), not imputed. Steps 17-21 then ran on the complete data.
