@@ -183,7 +183,9 @@ def score_rendered(backend: Backend, rendered: list[tuple], references: list[Ref
     for idx, (kind, key, _, included) in enumerate(rendered):
         row = {"kind": kind, "key": list(key), "included_ids": included, "aev_ll": value(idx),
                "logprobs": {ref.reference_id: scores.get((idx, ref.reference_id), (None, 0))[0]
-                            for ref in references}}
+                            for ref in references},
+               "ntokens": {ref.reference_id: scores.get((idx, ref.reference_id), (None, 0))[1]
+                           for ref in references}}
         if focus:
             row["aev_focus"] = {name: focus_value(idx, name) for name in FOCUS_NAMES}
         out.append(row)

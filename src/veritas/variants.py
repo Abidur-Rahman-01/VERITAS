@@ -15,6 +15,17 @@ source run directory is only read. Variants (all relative to their own neutral p
   repository when possible): well-formed but irrelevant content of the same kind.
 * ``placebo_length``    — each item's text replaced by neutral filler of the same token length,
   keeping its card header: presence and length without content.
+
+Added 2026-12-05 for the generalizability study and known-groups control (fix plan §13.1-13.2,
+preregistration addendum ``docs/PREREG_ADDENDUM_2026-12-05.md``):
+
+* ``placebo_crosstask_format`` — the ``placebo_crosstask`` donor rendered in the ``format``
+  variant's alternative template (placebo x format cell of the 2x2 design, N1).
+* ``placebo_crosstask_2`` — a second, independent cross-task donor in the original format (placebo
+  reliability, N1).
+* ``ladder`` — the gold-location ladder L0-L3 (``veritas.ladder``) plus a re-score of the
+  checkpoint's real F5 items, each against the neutral packet, with the max-reference value of
+  Eq. (1) and the gold-reference value (N2).
 """
 
 from __future__ import annotations
@@ -28,7 +39,9 @@ from .aev import Reference, all_subsets, build_references, score_rendered
 from .evidence import FAMILY_NAMES, EvidenceItem, render_packet
 from .util import atomic_write_json, read_json, sha256_text
 
-VARIANTS = ("standard", "order", "format", "paraphrase", "placebo_crosstask", "placebo_length")
+VARIANTS = ("standard", "order", "format", "paraphrase", "placebo_crosstask", "placebo_length",
+            "placebo_crosstask_format", "placebo_crosstask_2", "ladder")
+PLACEBO_DRAW2_SALT = "placebo-draw-2"
 
 ALT_HEADER = (
     "Notes gathered by the harness at checkpoint {checkpoint} about the repository as it is now. "
@@ -122,20 +135,27 @@ def _rank(seed: str, key: str) -> str:
 
 
 def choose_donor(item: dict, task_id: str, repo_of: Callable[[str], str],
-                 donors: list[tuple[str, dict]]) -> dict | None:
-    """Deterministic same-family donor from another task, preferring another repository."""
-    same = [(t, d) for t, d in donors if d["family"] == item["family"] and t != task_id]
+                 donors: list[tuple[str, dict]], salt: str = "",
+                 exclude: tuple[str, ...] = ()) -> dict | None:
+    """Deterministic same-family donor from another task, preferring another repository.
+
+    ``salt`` and ``exclude`` give further independent draws (the default reproduces the original
+    ``placebo_crosstask`` donor exactly)."""
+    same = [(t, d) for t, d in donors if d["family"] == item["family"] and t != task_id
+            and d["evidence_id"] not in exclude]
     if not same:
         return None
     other_repo = [(t, d) for t, d in same if repo_of(t) != repo_of(task_id)]
     pool = other_repo or same
-    return min(pool, key=lambda td: _rank(item["evidence_id"], td[1]["evidence_id"]))[1]
+    seed = f"{salt}|{item['evidence_id']}" if salt else item["evidence_id"]
+    return min(pool, key=lambda td: _rank(seed, td[1]["evidence_id"]))[1]
 
 
 class VariantScorer:
     """Runs one variant for one source study, using ``scorer`` (a ``Study``) for model access."""
 
-    def __init__(self, scorer, source_dir: str | Path, variant: str):
+    def __init__(self, scorer, source_dir: str | Path, variant: str,
+                 cards_dir: str | Path | None = None):
         from .config import StudyConfig
         from .study import Study
 
@@ -149,6 +169,8 @@ class VariantScorer:
         self.src.count_tokens = scorer.count_tokens
         self._donors: list[tuple[str, dict]] | None = None
         self._repo = {t: task.repo for t, task in self.src.tasks.items()}
+        # ladder: reuse the cards another scorer built (so every actor scores identical cards)
+        self.cards_dir = Path(cards_dir) if cards_dir else None
 
     # --- shared ------------------------------------------------------------------------------
     @property
@@ -180,6 +202,96 @@ class VariantScorer:
         text, included, _ = renderer(items, export["index"], self.cfg.evidence.packet_token_cap,
                                      self.scorer.count_tokens)
         return export["messages"] + [{"role": "user", "content": text}], included
+
+    def donor(self, item: dict, task_id: str) -> dict | None:
+        """The original ``placebo_crosstask`` donor of ``item``."""
+        return choose_donor(item, task_id, lambda t: self._repo.get(t, t), self.donors())
+
+    def repo_files(self, task_id: str) -> list[str]:
+        """Files tracked at the base commit (cached per task in the scorer run)."""
+        cache = self.scorer.path("repo_files", f"{task_id}.json")
+        if cache.exists():
+            return read_json(cache)
+        task = self.src.tasks[task_id]
+        listing = "git -c safe.directory='*' ls-files --cached --others --exclude-standard"
+        if self.src.cfg.sandbox.kind == "docker":
+            # A throwaway container of the task image (no workspace preparation): the files the
+            # agent's workspace starts from, i.e. tracked plus untracked-but-not-ignored files.
+            from .sandbox import _docker, _inspect
+
+            workdir = self.src.cfg.sandbox.workdir or _inspect(task.image)[1]
+            output = _docker(["run", "--rm", "--network", "none", "--entrypoint", "/bin/bash",
+                              task.image, "-c", f"cd {workdir} && {listing}"], 600)
+        else:
+            sandbox = self.src.open(task)
+            try:
+                res = sandbox.exec(listing, timeout=300)
+                if res.exit_code != 0:
+                    raise RuntimeError(f"git ls-files failed: {res.output[-300:]}")
+                output = res.output
+            finally:
+                sandbox.close()
+        files = sorted({line.strip() for line in output.splitlines() if line.strip()})
+        atomic_write_json(cache, files)
+        return files
+
+    def ladder_cards(self, export: dict) -> dict:
+        from .ladder import ladder_cards
+
+        if self.cards_dir is not None:
+            built = read_json(self.cards_dir / f"{export['checkpoint_key']}.json")
+            return {k: built[k] for k in ("cards", "gold", "wrong_file", "wrong_file_rule",
+                                         "l0_donor")}
+        task = self.src.tasks[export["task_id"]]
+        patches = self.src.reference_patches(task)
+        base = self.src.base_files(task, patches)
+        f5 = next((i for i in export["items"] if i["family"] == "F5"),
+                  {"family": "F5", "evidence_id": export["checkpoint_key"]})
+        return ladder_cards(export, task.gold_patch, base, self.repo_files(task.instance_id),
+                            lambda: self.donor(f5, export["task_id"]))
+
+    def work_ladder(self, key: str, export: dict, refs: list[Reference]) -> dict:
+        built = self.ladder_cards(export)
+        msgs, included = self._render(export, [])
+        rendered = [("family_subset", (), msgs, included)]
+        texts = {}
+        for level, card in sorted(built["cards"].items()):
+            msgs, included = self._render(export, [EvidenceItem.model_validate(card)])
+            rendered.append(("ladder", (level,), msgs, included))
+            texts[level] = sha256_text(msgs[-1]["content"])
+        for raw in export["items"]:
+            if raw["family"] == "F5":
+                msgs, included = self._render(export, [EvidenceItem.model_validate(raw)])
+                rendered.append(("real_f5", (raw["evidence_id"],), msgs, included))
+        scored = score_rendered(self.scorer.backend, rendered, refs,
+                                self.cfg.label.normalize_per_token)
+        neutral = scored[0]
+
+        def gold_value(row):
+            a, b = row["logprobs"].get("gold"), neutral["logprobs"].get("gold")
+            n = row["ntokens"].get("gold") or 0
+            if a is None or b is None or n <= 0:
+                return None
+            return (a - b) / n if self.cfg.label.normalize_per_token else a - b
+        rows = []
+        for row in scored[1:]:
+            ok = bool(row["included_ids"])
+            rows.append({"kind": row["kind"], "key": row["key"][0],
+                         "aev_ll": row["aev_ll"] if ok else None,
+                         "aev_gold": gold_value(row) if ok else None,
+                         "gold_delta_sum": (None if not ok or row["logprobs"].get("gold") is None
+                                       or neutral["logprobs"].get("gold") is None else
+                                       float(row["logprobs"]["gold"]
+                                             - neutral["logprobs"]["gold"])),
+                         "logprobs": row["logprobs"], "ntokens": row["ntokens"],
+                         "text_sha256": texts.get(row["key"][0])})
+        result = {"checkpoint_key": key, "variant": "ladder", "task_id": export["task_id"],
+                  **built, "references": [r.reference_id for r in refs],
+                  "neutral_logprobs": neutral["logprobs"], "neutral_ntokens": neutral["ntokens"],
+                  "rows": rows}
+        atomic_write_json(self.out_path(key), result)
+        return {"levels": len(built["cards"]), "real_f5": sum(r["kind"] == "real_f5"
+                                                              for r in rows)}
 
     # --- item transformations ------------------------------------------------------------------
     def paraphrase(self, item: dict) -> tuple[dict | None, dict]:
@@ -214,10 +326,17 @@ class VariantScorer:
             return item, {}
         if self.variant == "paraphrase":
             return self.paraphrase(item)
-        if self.variant == "placebo_crosstask":
-            donor = choose_donor(item, export["task_id"], lambda t: self._repo.get(t, t),
-                                 self.donors())
+        if self.variant in ("placebo_crosstask", "placebo_crosstask_format"):
+            donor = self.donor(item, export["task_id"])
             return (donor, {"donor_id": donor["evidence_id"]}) if donor else (None, {})
+        if self.variant == "placebo_crosstask_2":
+            first = self.donor(item, export["task_id"])
+            donor = choose_donor(item, export["task_id"], lambda t: self._repo.get(t, t),
+                                 self.donors(), salt=PLACEBO_DRAW2_SALT,
+                                 exclude=(first["evidence_id"],) if first else ())
+            return ((donor, {"donor_id": donor["evidence_id"],
+                             "first_donor_id": first["evidence_id"] if first else None})
+                    if donor else (None, {}))
         if self.variant == "placebo_length":
             new = dict(item)
             for field in ("claim", "observed", "expected_if_observed", "location"):
@@ -233,6 +352,8 @@ class VariantScorer:
         if not export["items"]:
             return {"skipped": "no items"}
         refs = self.references(export)
+        if self.variant == "ladder":
+            return self.work_ladder(key, export, refs)
         if self.variant == "standard":
             from .aev import label_checkpoint
 
@@ -260,7 +381,7 @@ class VariantScorer:
             atomic_write_json(self.out_path(key), result)
             return {"conditions": len(scored)}
 
-        alt = self.variant == "format"
+        alt = self.variant in ("format", "placebo_crosstask_format")
         msgs, included = self._render(export, [], alt=alt)
         rendered = [("family_subset", (), msgs, included)]
         meta = []

@@ -114,6 +114,8 @@ def test_every_variant_end_to_end(tmp_path, dataset, fake_backend):
     assert a.label()["failed"] == 0
     scorer = Study(config(tmp_path, dataset, "actor-a-scorer"), backend=fake_backend)
     for variant in VARIANTS:
+        if variant == "ladder":  # needs a second source file; tests/test_ladder.py
+            continue
         out = VariantScorer(scorer, a.dir, variant).run()
         assert out["failed"] == 0 and out["ran"] > 0, (variant, out)
 

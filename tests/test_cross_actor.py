@@ -58,4 +58,8 @@ def test_cross_actor_pairs_are_found_in_both_reports(tmp_path, dataset, fake_bac
     assert h1c["verdict"] == "SUPPORTED"  # rho = -1 < 0.6 with a degenerate CI at -1
     for name in ("tables.md", "tables.tex", "verdicts.md"):
         assert (a.dir / "analysis" / "paper" / name).exists()
+    # figures need the optional `paper` extra (matplotlib); everything above does not
+    import pytest
+
+    pytest.importorskip("matplotlib")
     assert "fig2_auroc" in out["figures"] and "fig5_h1c" in out["figures"]

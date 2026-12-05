@@ -59,8 +59,17 @@ def main(argv: list[str] | None = None) -> int:
     var.add_argument("--config", required=True)
     var.add_argument("--source", required=True, help="run directory of the labelled study")
     var.add_argument("--variant", required=True, nargs="+",
-                     help="standard order format paraphrase placebo_crosstask placebo_length")
+                     help="standard order format paraphrase placebo_crosstask placebo_length "
+                     "placebo_crosstask_format placebo_crosstask_2 ladder")
+    var.add_argument("--cards", help="ladder: reuse the cards in this directory (another "
+                     "scorer's variants/<study>/ladder), so every actor scores identical cards")
     var.add_argument("--workers", type=int, default=1)
+    ctl = sub.add_parser("validate-controls", help="Instrument-sensitivity branches: deliver the "
+                         "gold-location (L3) or wrong-file (L1) ladder card at the validated "
+                         "checkpoints (fix plan N3).")
+    ctl.add_argument("--config", required=True)
+    ctl.add_argument("--cards", required=True, help="ladder variant directory with the cards")
+    ctl.add_argument("--workers", type=int, default=1)
     status = sub.add_parser("status", help="Verify the ledger and summarise progress.")
     status.add_argument("--config", required=True)
     args = parser.parse_args(argv)
@@ -101,11 +110,13 @@ def main(argv: list[str] | None = None) -> int:
         "parents": study.parents,
         "confirm": study.confirm,
         "cross-label": lambda: study.cross_label(args.source),
+        "validate-controls": lambda: study.validate_controls(args.cards),
     }
     if args.command == "variant":
         from .variants import VariantScorer
 
-        results = {v: VariantScorer(study, args.source, v).run() for v in args.variant}
+        results = {v: VariantScorer(study, args.source, v, cards_dir=args.cards).run()
+                   for v in args.variant}
         print(json.dumps(results, indent=2, default=str))
         return 0 if all(r["failed"] == 0 for r in results.values()) else 1
     if args.command == "analyze":

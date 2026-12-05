@@ -1,0 +1,127 @@
+# G2 (fix plan §6; preregistration addendum 2026-12-05): the pilot's frozen checkpoints
+# (runs/actor1-lite3d-nf4xml-v2) re-scored with the v4 scoring engine: SWE-Lego-Qwen3-8B on vLLM
+# with FP8 weights and FP8 KV cache (veritas-ops/serve_vllm_v4.sh), instead of the pilot's HF NF4
+# server. Everything else is the pilot scorer's configuration below (same chat template, token
+# cap, references and label settings; prompts are rendered client-side with this template), so
+# the comparison with the pilot's own labels isolates precision and engine. Only `veritas variant
+# --variant standard` is run with this config.
+# Scorer study for actor 1 (same weights, precision, template and label settings as
+# swe_bench_lite_3day_v2.yaml). It runs no rollouts: `veritas variant` re-scores the frozen
+# checkpoints of runs/actor1-lite3d-nf4xml-v2 under measurement-validity variants (test-retest
+# with edit-token AEV, reversed order, alternative format, paraphrase, two placebos). A separate
+# study_id keeps its ledger apart from the main run's. Added 2026-11-25.
+# 3-day VERITAS run on SWE-bench Lite (actor 1: SWE-Lego-Qwen3-8B, 4-bit NF4), 2026-11-22.
+# Changes from swe_bench_lite.yaml, all for the 3-day compute budget:
+# - no ZPD screen (labels always include the gold-patch reference); one collection seed;
+# - shorter rollouts (25 steps, 2 checkpoints, 768 tokens per turn);
+# - F7 dropped (64 family subsets instead of 128);
+# - CV grouped by task (Lite has 12 repositories, django is 38% of tasks);
+# - small causal validation (30 checkpoints x 4 arms x 2 seeds); no RQ4 confirmation runs.
+# v2 (2026-11-23): identical to v1 (actor1-lite3d-nf4xml-v1) except evidence.producer_prefix.
+# In v1, 105 of 174 labelled checkpoints had no evidence items: SWE-Lego ignores "Reply with one
+# JSON object" and writes prose until the 400-token cap, so F5 (localizer) almost never parsed and
+# F6 (planner) parsed only sometimes. The reply is now prefilled with "{". v1 is kept as a pilot.
+study_id: actor1-lite3d-nf4xml-v2-fp8scorer
+root: runs
+
+backend:
+  kind: hf_server
+  base_url: http://127.0.0.1:8765
+  # v4 engine: rollouts are not run; scoring and token counting use vLLM and the local renderer.
+  generate_url: http://127.0.0.1:8000
+  score_url: http://127.0.0.1:8000
+  model: actor1
+  temperature: 0.7
+  top_p: 0.95
+  max_new_tokens: 768
+
+server:
+  # Lego-X/SWE-Lego-Qwen3-8B @ 00f37992485b78e9579a2674161d512781aee21e, served in 4-bit NF4.
+  # Measured on the RTX 5080 (2026-11-22, HF generate, batch 1): LLM.int8 6.0 tok/s,
+  # NF4 22.3 tok/s (10.5 GB). bf16 (16.4 GB) does not fit. FP8 needs a C compiler for Triton
+  # (not installed). Every phase (rollouts, labels, features) uses this server and precision.
+  model_path: /home/user/models/SWE-Lego-Qwen3-8B
+  dtype: bfloat16
+  quantization: bnb4
+  device: cuda
+  attn_implementation: sdpa
+  max_context_tokens: 24576
+  feature_layer_fractions: [0.25, 0.5, 0.75]
+  host: 127.0.0.1
+  port: 8765
+  chat_template_kwargs: {enable_thinking: false}
+  # SWE-Lego's shipped template asks for Hermes JSON tool calls, but the model writes shell
+  # commands with unescaped quotes there (3 of 3 smoke rollouts ended in format errors), and it
+  # scores the XML form 26 nats higher on a matched call. This template keeps SWE-Lego's
+  # template and changes only the tool-call format to <tool_call><function=...><parameter=...>.
+  chat_template_path: configs/templates/swelego_qwen3_xml.jinja
+
+sandbox:
+  kind: docker
+  workdir: /testbed
+  memory: 8g
+  cpus: 2
+  command_timeout_seconds: 180
+  grade_timeout_seconds: 1800
+  keep_snapshots: true
+
+agent:
+  max_steps: 25
+  max_checkpoints: 2
+  max_observation_chars: 6000
+  credit_cap: 400
+  wall_seconds: 1500
+
+evidence:
+  families: [F1, F2, F3, F4, F5, F6]
+  test_timeout_seconds: 300
+  max_items_per_family: 2
+  max_item_chars: 1500
+  packet_token_cap: 1500
+  producer_max_new_tokens: 400
+  producer_prefix: "{"
+
+cost:
+  per_token: 0.002
+  per_sandbox_second: 0.05
+
+data:
+  dataset_path: data/raw/swe_bench_lite.jsonl
+  source: swe_bench_lite
+  hf_dataset: SWE-bench/SWE-bench_Lite
+  hf_revision: b0dde1093fe417d83b7184254edf8199c1f0dff5
+  hf_split: test
+  created_after: null
+  require_pytest_parser: false
+  max_patch_files: null
+  exclude_ids_path: null
+  exclude_hf_datasets: []
+  max_tasks: null
+
+split: {train: 0.90, dev: 0.10, confirm: 0.0, salt: veritas-v2-split}
+screen: {seeds: [], min_successes: 0, max_successes: 0}
+collect_seeds: [10]
+label: {reference_format: edit, reference_set: all_passing, normalize_per_token: true, item_level: true}
+validate: {n_checkpoints: 30, seeds_per_arm: 2, seed_base: 1000}
+
+probe:
+  models: [logistic, mlp, gbt]
+  feature_sets: [item, logprob, hidden, full, full_no_state, no_hidden, item_state]
+  folds: 5
+  gate_model: logistic
+  gate_features: full
+  maniple_model: gbt
+  maniple_features: item_state
+  positive_threshold: 0.0
+  tau_grid: [-0.05, 0.0, 0.05]
+  cv_groups: task
+
+confirm:
+  seeds: [20, 21, 22]
+  arms: [NONE, RESAMPLE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED]
+  primary: [GATE, ALL]
+  secondary: [[GATE, FIX], [GATE, MANIPLE], [GATE, QUALITY], [GATE, RESAMPLE]]
+  gate_threshold: 0.0
+  quality_threshold: 0.6
+  regression_margin: 0.02
+  bootstrap_samples: 5000

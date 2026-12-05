@@ -542,11 +542,13 @@ class Study:
             chosen += [candidates[i] for i in members[:size]]
         return chosen
 
-    def _branch(self, export: dict, policy: Policy, seed: int) -> tuple[dict, Grade]:
+    def _branch(self, export: dict, policy: Policy, seed: int,
+                extra_items: list[EvidenceItem] | None = None) -> tuple[dict, Grade]:
         task = self.tasks[export["task_id"]]
         sandbox = restore_sandbox(self.cfg.sandbox, task.image, export["snapshot_id"])
         try:
             items = [EvidenceItem.model_validate(i) for i in export["items"]]
+            items += extra_items or []
             preset = (export["tree_hash"], items, export["producer_credits"])
             harness = self._harness(task, sandbox, policy, seed, preset=preset)
             state = AgentState.from_json(export["agent_state"])
@@ -593,6 +595,34 @@ class Study:
             return {"status": outcome.status}
 
         return self.units("validate", keys, work)
+
+    CONTROL_ARMS = {"GOLD_HINT": "L3", "WRONG_HINT": "L1"}
+
+    def validate_controls(self, cards_dir: str) -> dict:
+        """Instrument-sensitivity arms (fix plan §13.3, N3): at the validated checkpoints, deliver
+        the gold-location card (GOLD_HINT, ladder level L3) or the wrong-file card (WRONG_HINT,
+        L1) instead of real evidence, with the same seeds as the original arms. Rows go to
+        ``validate_controls.jsonl``; the original ``validate.jsonl`` is not touched. The cards
+        are read from the ladder variant (``cards_dir``), so delivered and scored cards match."""
+        plan = read_json(self.dir / "validate_plan.json")
+        keys = [f"{c['key']}|{arm}|{j}" for c in plan for arm in self.CONTROL_ARMS
+                for j in range(self.cfg.validate_.seeds_per_arm)]
+
+        def work(unit: str) -> dict:
+            key, arm, j = unit.split("|")
+            export = read_json(self.dir / "checkpoints" / f"{key}.json")
+            built = read_json(Path(cards_dir) / f"{key}.json")
+            card = EvidenceItem.model_validate(built["cards"][self.CONTROL_ARMS[arm]])
+            if card.patch_hash != export["tree_hash"]:
+                raise RuntimeError("ladder card was built for another tree")
+            row, outcome = self._branch(export, FixedThenNone([card.evidence_id]),
+                                        self.cfg.validate_.seed_base + int(j), [card])
+            row.update({"arm": arm, "delivered": [card.evidence_id],
+                        "card_level": self.CONTROL_ARMS[arm], "card": card.model_dump(mode="json")})
+            self.append("validate_controls.jsonl", row)
+            return {"status": outcome.status}
+
+        return self.units("validate_controls", keys, work)
 
     # --- phase 7: train ---------------------------------------------------------------------
     def dataset(self, splits=("train", "dev")) -> dict:
