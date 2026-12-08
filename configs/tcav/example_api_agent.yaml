@@ -1,0 +1,15 @@
+# EXAMPLE (not part of the preregistered runs): a frontier model behind an OpenAI-compatible
+# API, for later. Same rules as example_other_local_agent.yaml (on-policy checkpoints first).
+# The key is read from the environment variable named in api_key_env, never from this file.
+tcav_id: api-agent-lite-stage0
+source:
+  config: configs/swe_bench_lite_v4.yaml          # replace with that agent's collection config
+backend:
+  kind: openai
+  base_url: https://api.example.com               # the provider's OpenAI-compatible base URL
+  model: provider-model-name
+  api_key_env: AGENT_API_KEY
+  temperature: 0.7
+  top_p: 0.8
+  max_new_tokens: 2048
+token_counter: chars           # APIs have no /tokenize; packet cap and twin length use len/4

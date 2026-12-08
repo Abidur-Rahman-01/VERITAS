@@ -85,6 +85,25 @@ def test_features_equal_full_forward(model):
             assert vector == pytest.approx(expected, rel=1e-3, abs=1e-4)
 
 
+def test_chunked_prefill_equals_one_pass(model, monkeypatch):
+    """Prefix encoded in many small chunks must give the same scores and features."""
+    import veritas.hfserver as hfserver
+
+    prompts = [conversation("[HARNESS] neutral"), conversation("[HARNESS EVIDENCE] fails")]
+    requests = [{"messages": p, "reference": REFERENCE, "tools": TOOLS} for p in prompts]
+    monkeypatch.setattr(hfserver, "PREFILL_CHUNK", 1 << 30)
+    one_feat = model.features({"prompts": prompts, "tools": TOOLS})["results"]
+    one_score = model.score({"requests": requests})["results"]
+    monkeypatch.setattr(hfserver, "PREFILL_CHUNK", 7)
+    chunk_feat = model.features({"prompts": prompts, "tools": TOOLS})["results"]
+    chunk_score = model.score({"requests": requests})["results"]
+    for a, b in zip(one_feat, chunk_feat):
+        for va, vb in zip(a["hidden"], b["hidden"]):
+            assert vb == pytest.approx(va, rel=1e-3, abs=1e-4)
+    for a, b in zip(one_score, chunk_score):
+        assert b["logprob"] == pytest.approx(a["logprob"], rel=1e-4, abs=1e-3)
+
+
 def test_generate_is_seeded(model):
     request = {"messages": conversation("[HARNESS] neutral"), "tools": TOOLS, "seed": 3,
                "temperature": 0.7, "top_p": 0.95, "max_new_tokens": 8}

@@ -12,3 +12,8 @@ data/
 runs/
 literature/
 images.txt
+# local / generated, not research artefacts
+.DS_Store
+graphify-out/
+output/
+paper/*.zip

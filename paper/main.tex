@@ -18,6 +18,8 @@
 
 \input{generated/numbers.tex}
 \input{generated/numbers_smith.tex}
+\input{generated/numbers_pilot.tex}
+\newcommand{\pending}[1]{\textcolor{red}{[Pending: #1]}}
 \newcommand{\aev}{\mathrm{AEV}_{\mathrm{LL}}}
 \newcommand{\aevro}{\mathrm{AEV}_{\mathrm{RO}}}
 
@@ -29,6 +31,14 @@ A Preregistered Study of Counterfactual Evidence at Agent Checkpoints}
 \begin{document}
 \maketitle
 
+\begingroup\edef\x{\vProvisional}\def\y{yes}\ifx\x\y
+\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep}{\small\textbf{Draft with provisional
+numbers.} The main study's analysis step has not run yet: RQ1 and RQ2 values are computed from the
+completed collection, labelling and validation phases with the study's own analysis functions;
+values that need later phases render as \textbf{??}. Rebuild with \texttt{paper/build.sh} after
+the pipeline finishes.}}\par\medskip
+\fi\endgroup
+
 \begin{abstract}
 \noindent\textbf{Context.} Repository-repair agents are increasingly given \emph{evidence} by their
 harness: failing-test output, tracebacks, runtime values, localization hints and plans. Whether a
@@ -38,26 +48,33 @@ several retrievers for code and text, yet it has not been validated inside agent
 \textbf{Objective.} We test whether counterfactual gold-likelihood evidence value ($\aev$) is a
 valid measure of evidence value at intermediate checkpoints of a multi-turn repair agent.
 \textbf{Method.} A preregistered study on SWE-bench Lite with a fine-tuned 8B agent
-(SWE-Lego-Qwen3-8B). At \vCheckpoints{} checkpoints from \vRollouts{} rollouts on
-\vTasksCollected{} tasks, we valued \vItems{} evidence items from six families, including all
-$2^{|G|}$ family subsets and exact Shapley values. We tested the measure four ways: against
-\vBranches{} executed branch rollouts from the same checkpoints; across three actors on identical
-frozen states; against its own reliability under meaning-preserving re-rendering and placebo
-evidence; and against nine runtime predictors of harm. We replicated the study on SWE-smith
-(\sTasksCollected{} tasks from repositories absent from the agent's synthetic training data).
-\textbf{Results.} Under the actor's own measure, \vHarm{} of items lower the reference
-likelihood, and the best evidence set is empty at \vBestEmptyShare{} of multi-family checkpoints.
-The measure does not track executed outcomes (Spearman $\rho=\vHtwo$, 95\% CI \vHtwoCI{}; the 90\%
-CI \vHtwoCININETY{} lies inside the preregistered $\pm0.3$ margin). It does not agree across actors
-($\rho=\vXAB$ with Qwen2.5-Coder-14B, which rates most of the same items helpful). No runtime
-predictor, including hidden-state probes, beats a random gate of the same size.
-\textbf{Conclusion.} At agent checkpoints, gold-likelihood evidence value is a property of the
-actor's likelihood surface rather than of the evidence or of task success. It should not be used
-as an unvalidated label for training evidence selectors for agents.
+(SWE-Lego-Qwen3-8B) run in a reproduction of the scaffold it was trained in. At \vCheckpoints{}
+checkpoints from \vRollouts{} rollouts on \vTasksCollected{} tasks, we valued \vItems{} evidence
+items from six families, including all $2^{|G|}$ family subsets and exact Shapley values. We tested
+the measure against \vBranches{} executed branch rollouts from the same checkpoints, across three
+actors on identical frozen states, against its own reliability under meaning-preserving
+re-rendering and placebo evidence, and against nine runtime predictors of harm. A pilot with the
+same actor in a simpler harness is reported alongside.
+\textbf{Results.} The agent resolved \vResolvedRate{} of rollouts. Under its own measure,
+\vHarm{} of items lower the reference likelihood (95\% CI \vHarmCI{}), below the preregistered
+30\%, but the best evidence set is a proper subset at \vNonMono{} of multi-family checkpoints. The
+measure does not track executed outcomes (Spearman $\rho=\vHtwo$, 95\% CI \vHtwoCI{}): the item it
+ranks best resolved \vTopRate{} of branches, the item it ranks worst \vBottomRate{}. In the pilot
+harness, which ran the same weights outside their training format, \pHarm{} of items were harmful
+and the outcome null was the same ($\rho=\pHtwo$). The measure is not a property of the item. Two
+other actors scoring the identical items barely agree with A1 ($\rho=\vXAB$ with
+Qwen2.5-Coder-14B; $\rho=\vXAC$ with the base model of A1), far below A1's agreement with itself
+under a meaning-preserving re-render ($\rho=\vRelFormat$). A same-family item taken from a different
+task is worth as much as the real item and correlates with it as strongly ($\rho=\vPlXRho$).
+Harmful items can be predicted only weakly (probe AUROC \vAucProbe{}), and a probe gate is worth no
+more than a random gate of the same size (\vPolGate{} vs.\ \vPolRandom{}).
+\textbf{Conclusion.} At agent checkpoints, gold-likelihood evidence value depends on the harness
+and the actor, is dominated by the checkpoint rather than by the content of the evidence, and does
+not predict what the agent does. It should not be used as an unvalidated label for training
+evidence selectors for agents.
 \end{abstract}
 
-\noindent\textbf{Keywords:} software engineering agents; automated program repair; SWE-bench;
-SWE-smith; context
+\noindent\textbf{Keywords:} software engineering agents; automated program repair; SWE-bench; context
 utility; measurement validity; negative results; preregistration
 
 % =============================================================================================
@@ -90,7 +107,7 @@ not a property of the item. Third, a log-likelihood difference averaged over a l
 may be dominated by format and position effects rather than by content.
 
 We report a preregistered study that tests $\aev$ directly. We ran a fine-tuned 8B agent on
-SWE-bench Lite, froze its state at checkpoints, produced evidence of six kinds at each checkpoint,
+SWE-bench Lite in a reproduction of the scaffold it was trained in, froze its state at checkpoints, produced evidence of six kinds at each checkpoint,
 and valued every item and every family subset exactly. We then asked:
 
 \begin{description}
@@ -104,27 +121,36 @@ and valued every item and every family subset exactly. We then asked:
 
 \noindent Our findings:
 \begin{itemize}
-  \item Under the actor's own measure, \vHarm{} (95\% CI \vHarmCI{}) of items are harmful and the
-  best evidence set is a proper subset at \vNonMono{} of multi-family checkpoints and empty at a
-  further \vBestEmptyShare{}. Large effects are mostly harmful (harm:help ratio
-  \vRatioAFive{} at $|\aev|>0.05$).
+  \item Under the actor's own measure, \vHarm{} (95\% CI \vHarmCI{}) of items are harmful, below the
+  preregistered 30\% (H1a not supported). Set value is not additive: the best evidence set is a
+  proper non-empty subset at \vNonMono{} of multi-family checkpoints, the full set at
+  \vBestAllShare{} and the empty set at \vBestEmptyShare{} (H1b supported).
   \item $\aev$ does not track executed outcomes: $\rho=\vHtwo$ with the change in resolution
-  (\vHtwoN{} arm--checkpoint pairs), and $\rho=\vFtwoP$ with the change in the fraction of
-  fail-to-pass tests that pass. The 90\% CI excludes the preregistered agreement of $\rho\ge0.3$.
-  \item $\aev$ is actor-specific: a second model rates \vHarmBZero{} of the same items harmful
-  where the first rates \vHarmAZero{}, and the two do not agree on ranking ($\rho=\vXAB$).
-  % TODO-AFTER-EXT: add the same-family actor (A3), the reliability ceiling and the placebo result.
-  \item No runtime predictor of harm is usable: the best probe reaches AUROC \vAucProbe{}
-  (\vAucProbeCI{}), and every learned gate performs exactly like a random gate that delivers the
-  same number of items.
+  (\vHtwoN{} arm--checkpoint pairs; the 95\% CI excludes the preregistered $\rho\ge0.3$), and
+  $\rho=\vFtwoP$ with the change in the fraction of fail-to-pass tests that pass (inconclusive).
+  The item ranked best resolved \vTopRate{} of branches, the item ranked worst \vBottomRate{}.
+  \item \emph{Post hoc:} the share of harmful evidence depends on the harness. With the same
+  weights in a harness that departed from the actor's training format, \pHarm{} of items were
+  harmful (CI \pHarmCI{}); the outcome null replicated there ($\rho=\pHtwo$).
+  \item Value is actor-specific (H1c supported): A1 and A2 agree at $\rho=\vXAB$ (CI \vXABCI{}),
+  and A1 and its own base model A3 at $\rho=\vXAC$ (CI \vXACCI{}), against a within-actor
+  reliability of $\rho=\vRelFormat$ under re-rendering. \emph{Post hoc} controls show that the
+  measure is dominated by the checkpoint: a cross-task placebo item is worth slightly \emph{more}
+  than the real item, and real and placebo values correlate at $\rho=\vPlXRho$; beyond the
+  re-render noise floor, only \vHelpBeyond{} of items help and \vHarmBeyond{} harm.
+  \item Harm can be predicted only weakly (H3 not supported): the hidden-state probe reaches AUROC
+  \vAucProbe{}, not reliably above a Maniple-style model on item and state features
+  (\vAucManiple{}), and gating by it is worth no more than a random gate of the same size and less
+  than delivering everything.
 \end{itemize}
 
-\noindent Our contributions are (i) to our knowledge, the first item-level, checkpoint-level counterfactual valuation
-of harness evidence in a multi-turn repair agent, with exact subset values and Shapley attribution;
-(ii) a validity test of the gold-likelihood utility label against executed branches, across actors,
-and against reliability and placebo controls; (iii) a preregistered negative result for runtime
-harm prediction; and (iv) a replication package with every checkpoint, label, branch and analysis
-script, hash-chained and resumable (Section~\ref{sec:data}).
+\noindent Our contributions are (i) to our knowledge, the first item-level, checkpoint-level
+counterfactual valuation of harness evidence in a multi-turn repair agent, with exact subset values
+and Shapley attribution; (ii) a validity test of the gold-likelihood utility label against executed
+branches, across actors, and against reliability and placebo controls; (iii) evidence that the
+label's verdict on the same evidence changes with the agent harness; (iv) a preregistered test of
+runtime harm prediction; and (v) a replication package with every checkpoint, label, branch and
+analysis script, hash-chained and resumable (Section~\ref{sec:data}).
 
 % =============================================================================================
 \section{Background and Related Work}\label{sec:related}
@@ -137,7 +163,9 @@ is a test-validated patch. We study evidence delivered \emph{inside} a multi-tur
 it per item and per checkpoint, and test the interaction structure explicitly.
 \citet{khatib2026bugreport} ablate the content of bug reports given to agents on SWE-bench Pro and
 find that localization cues and expected behaviour matter most; their unit is the task, not the
-checkpoint. Controlled studies of context in single-shot bug fixing reach similar conclusions about
+checkpoint. ContextBench~\citep{li2026contextbench} tracks which code context agents retrieve and
+use against human-annotated gold contexts; it evaluates retrieval, not the value of an item to a
+given actor. Controlled studies of context in single-shot bug fixing reach similar conclusions about
 bug-type dependence~\citep{maddila2026agentic}.
 
 \paragraph{Likelihood-based context utility.} Conditional cross-mutual information
@@ -194,17 +222,38 @@ patch in our sandbox and kept the \vTasksGold{} tasks whose gold patch resolved 
 need network access were excluded by design, since the sandbox has no network.
 
 \paragraph{Actor.} The primary actor (A1) is SWE-Lego-Qwen3-8B, a Qwen3-8B model fine-tuned on
-agent trajectories for issue resolution~\citep{swelego2026,qwen3}, served on one 16\,GB GPU in
-4-bit NF4~\citep{dettmers2023qlora}. The same weights, precision and chat template are used in
-every phase (rollouts, labels, hidden states). A1 resolves \vResolvedRate{} of rollouts in our
-harness; absolute rates are not comparable with leaderboard numbers.
+agent trajectories for issue resolution~\citep{swelego2026,qwen3}, served on one 16\,GB GPU with
+vLLM~\citep{kwon2023vllm} in FP8 (weights and KV cache). One engine, with the same weights and chat
+template, generates the rollouts and computes every likelihood, so the actor that acts is the actor
+that values evidence. Hidden states for RQ3 come from the same weights served in 4-bit
+NF4~\citep{dettmers2023qlora}, because vLLM exposes no hidden states. A1 resolves \vResolvedRate{}
+of rollouts in our harness (SWE-Lego reports 42.2\% on SWE-bench Verified in its own scaffold; the
+two numbers are not directly comparable).
 
-\paragraph{Harness.} A tool-calling loop (shell, file editor, finish) with a cap of 25 steps, 768
-tokens per turn, and a cost budget that charges tokens and sandbox seconds. A \emph{checkpoint}
-fires when the repository tree changes, up to two per rollout. At a checkpoint the full state
-(conversation, workspace snapshot, credits) is exported, so the agent can later be continued from
-exactly that state. Each rollout is a NONE-harness rollout: no evidence is delivered during
-collection, so the exported states are unaffected by any evidence policy.
+\paragraph{Harness.} We reproduce the scaffold A1 was trained in, OpenHands~0.53
+CodeAct~\citep{wang2025openhands}: its system prompt and task template verbatim, function calls
+written as plain text, tool output returned as user turns, the shell, file-editor, think and finish
+tools, a persistent working directory, and OpenHands' output truncation. Rollouts have up to 100
+steps (as in SWE-Lego's evaluation), replies up to 2{,}048 tokens and a 49{,}152-token context (the
+GPU limit). When the context reaches 75\% of that limit, older tool outputs are masked and the last
+ten kept, as in OpenHands' observation-masking condenser~\citep{lindenbauer2025masking}; the task,
+the agent's own turns and evidence packets are never masked. A cost budget charges tokens and
+sandbox seconds; only prompt tokens new since the previous step are charged, which is what a
+prefix-cached server computes. A \emph{checkpoint} fires when the repository tree changes, up to
+two per rollout. At a checkpoint the full state (conversation, workspace snapshot, credits) is
+exported, so the agent can later be continued from exactly that state. Each rollout is a
+NONE-harness rollout: no evidence is delivered during collection, so the exported states are
+unaffected by any evidence policy.
+
+\paragraph{Pilots and the choice of harness.} Three earlier runs used a simpler harness (a short
+custom system prompt, XML tool calls through the chat template, 25 steps, 768-token replies, the
+whole prompt charged at every step) with the actor in NF4. In it, the actor resolved
+\pResolvedRate{} of rollouts and most rollouts ended on the cost budget or on unparsable replies: the
+actor was running outside its training format. After the pilot results were known, we rebuilt the
+harness to the training scaffold, justified by harness diagnostics alone (resolve rate, termination
+reasons, format errors). Tasks, evidence producers, labels, estimators, predictors, validation design
+and statistics are unchanged; every difference is logged (Appendix~\ref{app:deviations}, D13--D16).
+The main pilot is reported next to the main study (Section~\ref{sec:pilot}).
 
 \paragraph{Evidence families.} At each checkpoint, producers create evidence about the current
 tree, all from runtime-visible inputs. Four families are \emph{observed} (produced by running code):
@@ -244,7 +293,8 @@ more sensitive secondary outcome.
 
 \subsection{Cross-actor scoring (H1c)}
 A second actor, Qwen2.5-Coder-14B-Instruct~\citep{hui2024qwen25coder} (A2, NF4, its own chat
-template), re-scored the identical frozen checkpoints and evidence items. H1c predicted
+template, 24{,}576-token context; longer checkpoints are reported as not scored), re-scored the
+identical frozen checkpoints and evidence items. H1c predicted
 item-level agreement below $\rho=0.6$, i.e.\ that value is actor-specific.
 
 \subsection{Runtime prediction of harm (RQ3)}
@@ -301,95 +351,169 @@ contrasts with Holm correction across the family of exploratory tests.
 \input{generated/tables_ext.tex}
 
 \subsection{Sample}
-We collected \vRollouts{} rollouts on \vTasksCollected{} tasks from \vRepos{} repositories. Most
-rollouts ended on the cost budget (\vTermCreditCap), the step cap (\vTermMaxSteps) or three
-consecutive unparsable replies (\vTermFormatErrors, \vFormatErrorShare); states before such an end
-are valid. Labelled checkpoints carried \vItems{} evidence items (Table~\ref{tab:run}).
+We collected \vRollouts{} rollouts on \vTasksCollected{} tasks from \vRepos{} repositories (every
+task whose gold patch resolves in our sandbox: \vTasksGold{} of \vTasksAll{}); A1 resolved
+\vResolved{} (\vResolvedRate). Rollouts ended by calling finish (\vTermFinished), at the step cap
+(\vTermMaxSteps) or at the context limit (\vTermContextExceeded); none ended on unparsable replies
+or on the cost budget. All \vCheckpointsExported{} exported checkpoints were labelled (three label
+units that first failed, on a dropped server connection and on two references that were not text,
+were retried after the reference rule was fixed; Appendix~\ref{app:deviations}); \vCheckpoints{}
+of them carried at least one evidence item, \vItems{} items in total (Table~\ref{tab:run}). A2
+scored the \vXABN{} items of checkpoints that fit its 24{,}576-token context; two further A2 units
+exceeded the client timeout on retry and are reported as missing, not imputed.
 
-\subsection{RQ1: Under the actor's own measure, most evidence is neutral and large effects are harmful}
+\subsection{RQ1: Most evidence helps the actor's likelihood, but more is not better}
 
-\paragraph{Harm rate (H1a, supported).} \vHarm{} of items have $\aev\le0$ (repository-clustered 95\%
-CI \vHarmCI{}; Table~\ref{tab:rq1}). The distribution is concentrated near zero (median
-\vMedianA{}), so the preregistered rule overstates harm: at $\tau=0.02$, \vHarmATwo{} of items are
-harmful and \vHelpATwo{} helpful; at $\tau=0.05$, \vHarmAFive{} against \vHelpAFive{}, a
-harm:help ratio of \vRatioAFive{} (95\% CI \vRatioAFiveCI{}; Table~\ref{tab:thresholds}). The
-asymmetry grows with effect size: small effects are split roughly evenly, large ones are mostly
-harmful. % TODO-AFTER-EXT: state the shares beyond the noise floor tau* = \vTauStar.
-Observed evidence is not safer than model opinions: the families with the highest harm rates are
-F3 (contrast pairs, \vHarmFThree{} harmful, $n=\vNFThree$) and F2 (tracebacks, \vHarmFTwo{},
-$n=\vNFTwo$), while the actor's own plans (F6) and localizations (F5) sit at \vHarmFSix{} and
-\vHarmFFive{} with near-zero mean values.
+\paragraph{Harm rate (H1a, not supported).} \vHarm{} of items have $\aev\le0$
+(repository-clustered 95\% CI \vHarmCI{}; Table~\ref{tab:rq1}); the interval lies below the
+preregistered 30\%. Beyond thresholds, at $\tau=0.02$ \vHarmATwo{} of items are harmful and
+\vHelpATwo{} helpful; at $\tau=0.05$, \vHarmAFive{} against \vHelpAFive{} (harm:help ratio
+\vRatioAFive{}, 95\% CI \vRatioAFiveCI{}); beyond the noise floor $\tau^*=\vTauStar$, \vHarmBeyond{}
+against \vHelpBeyond{} (Table~\ref{tab:thresholds}): almost every item's value lies within the
+variation that re-rendering the same content produces (Section~\ref{sec:reliability}). Observed
+evidence is not safer than model opinions: tracebacks (F2) are harmful for \vHarmFTwo{} of items
+($n=\vNFTwo$) and failing checks (F1) for \vHarmFOne{} ($n=\vNFOne$), against \vHarmFFive{} for
+the actor's localizations (F5, $n=\vNFFive$) and \vHarmFSix{} for its plans (F6, $n=\vNFSix$);
+observed items as a group are harmful more often than opinions (exploratory, Holm-adjusted
+$p=\vObsPHolm$; Table~\ref{tab:secondary}). Contrast pairs (F3) and runtime state (F4) were
+produced too rarely to interpret ($n=\vNFThree$ and $\vNFFour$).
 
 \paragraph{Set value (H1b, supported).} Among the \vMultiCkpt{} checkpoints with at least two
 families, the best subset is a proper non-empty subset at \vBestProperSubset{} (\vNonMono{}, CI
-\vNonMonoCI{}), the full set at \vBestAll{}, and the \emph{empty} set at \vBestEmpty{}: at
-\vBestEmptyShare{} of checkpoints, delivering nothing is best (Table~\ref{tab:h1b}). Exact offline evaluation agrees: the mean value of
-delivering everything is \vPolAll{} (CI \vPolAllCI{}), the oracle subset reaches \vPolOracle{}, and
-delivering nothing (0 by construction) is at least as good as delivering everything
-(NONE$-$ALL CI \vNoneMinusAllCI{}; Table~\ref{tab:policy}).
+\vNonMonoCI{}), the full set at \vBestAll{} (\vBestAllShare) and the \emph{empty} set at
+\vBestEmpty{} (\vBestEmptyShare; Table~\ref{tab:h1b}). Values are sub-additive: the full set is
+worth less than the sum of its single items (mean interaction \vInteraction{}). Exact offline
+evaluation gives the mean value of delivering everything as \vPolAll{} (CI \vPolAllCI{}) and of
+the oracle subset as \vPolOracle{} (CI \vPolOracleCI{}; Table~\ref{tab:policy}); delivering
+nothing is worth 0 by construction. Under the label, then, delivering everything recovers most of
+the attainable value, and the room left for a selector is the gap to the oracle.
 
-\paragraph{Contamination.} Harm is \emph{higher} on the half of tasks the actor is least likely
-to have memorized (\vHarmLowMem{} vs.\ \vHarmHighMem{}, Fisher exact, Holm-adjusted
-$p=\vMemPHolm$; Table~\ref{tab:secondary}). Memorization therefore does not create the harm
-finding; if anything, it masks it, as one would expect when a memorized fix makes evidence
-redundant.
+\paragraph{Contamination.} Harm does not depend on how well the actor knows the task: \vHarmLowMem{}
+of items are harmful on the half of tasks the actor was least likely to have memorized and
+\vHarmHighMem{} on the other half (Holm-adjusted $p=\vMemPHolm$; Table~\ref{tab:mem}). In the pilot,
+harm was higher on the less-memorized half (\pHarmLowMem{} vs.\ \pHarmHighMem{}, Holm-adjusted
+$p=\pMemPHolm$). In neither harness did memorization create harm.
 
-\paragraph{Test-derived evidence (exploratory).} Among observed items with a bug-discrimination
-label, none of the \vBsgDisc{} bug-discriminative items raised the reference likelihood, against
-\vBsgNondiscVal{} of \vBsgNondisc{} non-discriminative items (Fisher $p=\vBsgP$; Holm-adjusted
-across the three exploratory contrasts, $p=\vBsgPHolm$; Table~\ref{tab:bsg}). The direction is
-consistent with reports that agent-produced tests can mislead~\citep{tao2026execcritic}, but the
-result does not survive correction and we do not rely on it.
+\paragraph{Test-derived evidence (exploratory).} The bug-discrimination check found no
+bug-discriminative item among the labelled observed items of the main study (\vBsgDisc{} items), so
+the pilot's exploratory contrast cannot be tested. In the pilot, none of the \pBsgDisc{}
+bug-discriminative items raised the reference likelihood (Fisher $p=\pBsgP$; Holm-adjusted across
+the exploratory contrasts, $p=\pBsgPHolm$); we do not rely on it.
 
-\subsection{RQ1 continued: reliability, placebo and edit tokens (post hoc)}
-% TODO-AFTER-EXT: write this subsection from Tables tab:reliability, tab:placebo and the
-% edit-token rows once pipeline_ext.sh has finished. Macros available:
-% \vRelRetest, \vRelFormat(CI), \vRelPara(CI), \vNoiseSD, \vTauStar, \vHarmBeyond, \vHelpBeyond,
-% \vPlXHarm, \vPlXRho(CI), \vPlXContent(CI), \vPlLHarm, \vPlLRho(CI), \vPlLContent(CI),
-% \vEditChVsFull, \vEditChHarm, \vEditChXAC(CI).
-Within-actor reliability of single-item $\aev$ is $\rho=\vRelFormat$ (CI \vRelFormatCI) under the
-alternative format and $\rho=\vRelPara$ (CI \vRelParaCI) under paraphrase; the exact re-run gives
-$\rho=\vRelRetest$. Cross-task placebo items are harmful at \vPlXHarm{} and length-matched filler at
-\vPlLHarm{}; the rank correlation between a real item's value and its placebo's value at the same
-checkpoint is \vPlXRho{} (CI \vPlXRhoCI) and \vPlLRho{} (CI \vPlLRhoCI). Edit-token values
-(changed lines) correlate with full-turn values at $\rho=\vEditChVsFull$ and are harmful for
-\vEditChHarm{} of items (Table~\ref{tab:reliability}, Table~\ref{tab:placebo}).
+\subsection{RQ1 continued: reliability, placebo and edit tokens (post hoc)}\label{sec:reliability}
+\paragraph{Reliability.} The labelling path is deterministic: an exact re-run reproduces every value
+($\rho=\vRelRetest$). Meaning-preserving changes do not. Under an alternative packet wording and
+card format, single-item $\aev$ agrees with itself at $\rho=\vRelFormat$ (CI \vRelFormatCI{}; sign
+agreement \vRelFormatSign); under actor-written paraphrases of the model-written fields
+($\vParaExcluded$ of $\vParaTotal$ paraphrases discarded for dropping an identifier, path or
+number), at $\rho=\vRelPara$ (CI \vRelParaCI{}). A3 has the same format reliability
+($\rho=\vRelFormatC$). The format re-render gives a measurement noise of $\sigma=\vNoiseSD$ per
+token, so the noise floor is $\tau^*=\vTauStar$, about six times the median item value (\vMedianA).
+Beyond it, \vHelpBeyond{} of items help and \vHarmBeyond{} harm (Table~\ref{tab:reliability}).
 
-\subsection{H1c: Evidence value is actor-specific}
-On \vXABN{} identical items, A1 and A2 do not agree: $\rho=\vXAB$ (CI \vXABCI{}), and they agree on
-the sign of an item's value for only \vXABSign{} of items. The disagreement is not noise around a
-shared mean. A2 rates \vHarmBZero{} of items harmful where A1 rates \vHarmAZero{}: at
-$\tau=0.05$ its harm:help ratio is \vRatioBFive{} against A1's \vRatioAFive{}
-(Table~\ref{tab:thresholds}). The same evidence that lowers the fine-tuned agent's likelihood of the
-gold edit raises a general code model's. % TODO-AFTER-EXT: A3 (\vXAC, CI \vXACCI; disattenuated \vXACDis).
+\paragraph{Placebos.} If $\aev$ measured the content of an item, replacing the item with a
+same-family item from another task should lower its value. It does not: cross-task placebos are
+harmful for \vPlXHarm{} of items (CI \vPlXHarmCI{}) against \vHarm{} for real items, and the real
+item is worth \emph{less} than its placebo on average (content effect \vPlXContent{}, CI
+\vPlXContentCI{}; the real item scores higher at only \vPlXAbove{} of items). Length-matched neutral
+filler under the same card header is harmful for \vPlLHarm{} (CI \vPlLHarmCI{}) and is worth less
+than the real item (content effect \vPlLContent{}, CI \vPlLContentCI{}). At the same checkpoint, an
+item's value and its placebo's value correlate at $\rho=\vPlXRho$ (CI \vPlXRhoCI{}) and
+$\rho=\vPlLRho$ (CI \vPlLRhoCI{}), as strongly as the item agrees with its own re-render
+(Table~\ref{tab:placebo}). Most of the variance in $\aev$ is therefore a property of the checkpoint
+and of a plausible-looking card being present, not of what the card says.
+
+\paragraph{Edit tokens.} Restricting the reference to the tokens of the changed lines changes the
+picture only partly: edit-token values correlate with full-turn values at $\rho=\vEditChVsFull$ and
+call more items harmful (\vEditChHarm{}), as expected when the signal is no longer averaged with
+copied context and tool-call syntax.
+
+\subsection{H1c: Is evidence value actor-specific?}
+On \vXABN{} identical items, A1 and A2 agree at $\rho=\vXAB$ (CI \vXABCI{}) and on the sign of an
+item's value for \vXABSign{} of items (Table~\ref{tab:h1c}). The interval lies below the
+preregistered 0.6: H1c is supported. A1 and A3, which share architecture, precision and template
+and differ only in the SWE fine-tuning, agree at $\rho=\vXAC$ (CI \vXACCI{}; \vXACDis{} after
+disattenuating by both actors' format reliability). This is far below the within-actor ceiling
+($\rho=\vRelFormat$), so the disagreement is not measurement noise: the fine-tuning alone changes
+which items the measure prefers. The two actors without agent fine-tuning agree more with each other
+($\rho=\vXBC$, CI \vXBCCI{}) than either does with A1. The aggregate shares, in contrast, are nearly
+identical: A2 rates \vHarmBZero{} and A3 \vHarmCZero{} of items harmful, against A1's \vHarmAZero{}
+(Table~\ref{tab:thresholds}). Actors agree on how much evidence hurts, not on which. A2's values are
+also smaller (median \vMedianB{} against \vMedianA{}), so at $\tau=0.05$ it rates none harmful. In
+the pilot, A1 and A2 did not agree either ($\rho=\pXAB$, CI \pXABCI{}).
 
 \subsection{RQ2: $\aev$ does not track executed outcomes}
-Across \vBranches{} branches from \vValCkpt{} checkpoints (Table~\ref{tab:rq2}), Spearman's
-$\rho$ between $\aev$ and the change in resolution is \vHtwo{} (95\% CI \vHtwoCI{}, \vHtwoN{}
-pairs); with the change in the fail-to-pass fraction it is \vFtwoP{} (CI \vFtwoPCI{}). Both CIs
-exclude the preregistered $\rho\ge0.3$: H2 is not supported. Because \vHtwoZero{} of resolution
-deltas are exactly zero, we treat this as a bounded null rather than as evidence of no relation:
-the 90\% CI \vHtwoCININETY{} lies inside $\pm0.3$, so agreement of the preregistered size is ruled
-out, while weaker agreement is not (Table~\ref{tab:rq2ext}). TOP items resolved \vTopRate{} of
-branches and BOTTOM items \vBottomRate{} (McNemar $p=\vTopBottomP$). Restricting to non-zero deltas
-($\rho=\vHtwoNonzero$, $n=\vHtwoNonzeroN$) or to branches that never hit the cost cap
-($\rho=\vHtwoNoCap$, CI \vHtwoNoCapCI{}, $n=\vHtwoNoCapN$) leaves the intervals wide.
-% TODO-AFTER-EXT: edit-token RQ2 (\vHtwoEdit, CI \vHtwoEditCI, n=\vHtwoEditN) and gold-file strata.
+Across \vBranches{} branches from \vValCkpt{} checkpoints (Table~\ref{tab:rq2}), Spearman's $\rho$
+between $\aev$ and the change in resolution is \vHtwo{} (95\% CI \vHtwoCI{}, \vHtwoN{} pairs). The
+CI excludes the preregistered $\rho\ge0.3$: H2 is not supported. With the change in the
+fail-to-pass fraction, $\rho=\vFtwoP$ (CI \vFtwoPCI{}); this interval contains both 0 and 0.3, so
+the secondary outcome is inconclusive. Because \vHtwoZero{} of resolution deltas are exactly zero,
+we read the primary result as a bounded null rather than as evidence of no relation; the
+preregistered equivalence test uses the 90\% CI, \vHtwoCININETY{}, against $\pm0.3$
+(Table~\ref{tab:rq2ext}). The item the measure ranks best did no better than the one it ranks
+worst: TOP items resolved \vTopRate{} of branches and BOTTOM items \vBottomRate{} (McNemar
+$p=\vTopBottomP$). No branch ended on the cost budget, so the pilot's no-cost-cap sensitivity
+analysis coincides with the primary one; restricting to non-zero deltas gives $\rho=\vHtwoNonzero$
+($n=\vHtwoNonzeroN$), and edit-token $\aev$ gives $\rho=\vHtwoEdit$ (CI \vHtwoEditCI{},
+$n=\vHtwoEditN$). The result replicates the pilot ($\rho=\pHtwo$, CI \pHtwoCI{}) at a resolve rate
+more than three times higher.
 
-\subsection{RQ3: Harm cannot be predicted at runtime}
+\subsection{RQ3: Can harm be predicted at runtime?}
 The hidden-state probe reaches AUROC \vAucProbe{} (CI \vAucProbeCI{}) under task-grouped CV and
-\vAucProbeLoro{} under leave-one-repository-out; no baseline is distinguishable from it or from
-chance after Holm correction (H3 inconclusive for every contrast; Table~\ref{tab:rq3}). The
-Maniple-style model reaches \vAucManiple{}, the self-judge \vAucSelfJudge{}, the SHERLOC-style
-verifier \vAucSherloc{}. Exact policy evaluation gives a sharper statement: the probe gate
-delivers a subset worth \vPolGate{} (CI \vPolGateCI{}), identical to a random gate that delivers the
-same number of items (\vPolRandom{}, CI \vPolRandomCI{}; Table~\ref{tab:policy}). Gates recover
-part of the gap between ALL and NONE only by delivering less, not by choosing better items. A
-learning curve shows no gain from more training tasks (AUROC between \vCurveMin{} and
-\vCurveMax{}; Table~\ref{tab:curve}).
+\vAucProbeLoro{} under leave-one-repository-out, above chance (permutation $p=\vAucProbeP$;
+Table~\ref{tab:rq3}). The Maniple-style model reaches \vAucManiple{}, the item-only score
+\vAucItemOnly{}, the self-judge \vAucSelfJudge{}, the SHERLOC-style verifier \vAucSherloc{}, the
+agent's own log-probability \vAucAgentStop{} and length alone \vAucLength{}. After Holm adjustment
+the probe beats only the length and log-probability baselines; its margins over the Maniple-style,
+item-only, self-judge and verifier baselines are not significant, so H3 is not supported. Hidden
+states add little: the same model without them reaches \vAucNoHidden{}. In exact policy
+evaluation the probe gate delivers a subset worth \vPolGate{} (CI \vPolGateCI{}) against
+\vPolRandom{} (CI \vPolRandomCI{}) for a random gate that delivers the same number of items, and
+both are worth less than delivering everything (\vPolAll{}; Table~\ref{tab:policy}). The learning
+curve is flat, from \vCurveMin{} to \vCurveMax{} between a quarter and all of the tasks
+(Table~\ref{tab:curve}), so more training data is unlikely to close the gap. Given the noise floor
+and the placebo results above, a weak predictor is what one would expect: most of what there is to
+predict is not a property of the item. In the pilot, the probe reached AUROC \pAucProbe{} (CI \pAucProbeCI{}) and
+the probe gate was worth exactly as much as the random gate (\pPolGate{} vs.\ \pPolRandom{}).
+
+\subsection{Pilot comparison: the harness changes the measure (post hoc)}\label{sec:pilot}
+Table~\ref{tab:pilot} compares the main study with the main pilot, which ran the same weights and
+tasks in the simpler harness of Section~\ref{sec:design}. Four results hold in both: set value is
+non-monotone (H1b), $\aev$ does not track executed outcomes (H2), A1 and A2 disagree (H1c), and no
+predictor makes a gate better than a random one of the same size (H3). One does not: the share of
+harmful items falls from \pHarm{} to \vHarm{} when the harness matches the actor's training format.
+We cannot attribute the change to the harness alone. Precision (NF4 to FP8), the scoring engine,
+the number of resolved-rollout references (more resolved rollouts give more references, and $\aev$
+takes the best one) and the task sample changed at the same time. The analysis is post hoc and
+labelled as such; no preregistered verdict depends on it.
+
+\begin{table}[t]
+\centering\small
+\caption{Main study vs.\ main pilot (A1, SWE-bench Lite). CIs as in the respective sections.}
+\label{tab:pilot}
+\begin{tabular}{lll}
+\toprule
+quantity & pilot (simpler harness, NF4) & main (training scaffold, FP8) \\
+\midrule
+resolve rate (rollouts) & \pResolvedRate{} & \vResolvedRate{} \\
+evidence items valued & \pItems{} & \vItems{} \\
+harm rate, $\aev\le0$ (H1a) & \pHarm{} \pHarmCI{} & \vHarm{} \vHarmCI{} \\
+best subset proper / empty (H1b) & \pNonMono{} / \pBestEmptyShare{} & \vNonMono{} / \vBestEmptyShare{} \\
+$\aev$ vs $\Delta$resolved (H2) & \pHtwo{} \pHtwoCI{} & \vHtwo{} \vHtwoCI{} \\
+zero resolution deltas & \pHtwoZero{} & \vHtwoZero{} \\
+TOP / BOTTOM resolved & \pTopRate{} / \pBottomRate{} & \vTopRate{} / \vBottomRate{} \\
+A1 vs A2, Spearman (H1c) & \pXAB{} \pXABCI{} & \vXAB{} \vXABCI{} \\
+probe AUROC (H3) & \pAucProbe{} \pAucProbeCI{} & \vAucProbe{} \vAucProbeCI{} \\
+probe gate / random same size & \pPolGate{} / \pPolRandom{} & \vPolGate{} / \vPolRandom{} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 % =============================================================================================
-\section{Replication on SWE-smith}\label{sec:smith}
+\section{Prepared replication on SWE-smith}\label{sec:smith}
+We prepared a replication on synthetic bugs but have not run it under the main study's harness;
+its screening is described here so that it can be run as specified, and no result from it is
+reported.
 
 \paragraph{Dataset and contamination screen.} SWE-smith~\citep{yang2025swesmith} injects
 synthetic bugs into real Python repositories and pairs each bug with an issue-style description
@@ -408,103 +532,106 @@ replication for A1 and an out-of-distribution one for A2 and A3. Everything else
 harness, producers, estimators, predictors, statistics) is identical to the Lite study; causal
 validation uses 20 checkpoints.
 
-\begin{table}[t]
-\centering\small
-\caption{Headline results on both datasets (A1 unless noted). CIs as in the respective sections.}
-\label{tab:twodata}
-\begin{tabular}{lll}
-\toprule
-quantity & SWE-bench Lite & SWE-smith \\
-\midrule
-tasks / rollouts / checkpoints / items & \vTasksCollected{} / \vRollouts{} / \vCheckpoints{} / \vItems{} & \sTasksCollected{} / \sRollouts{} / \sCheckpoints{} / \sItems{} \\
-resolve rate (rollouts) & \vResolvedRate{} & \sResolvedRate{} \\
-harm rate, $\aev\le0$ (H1a) & \vHarm{} \vHarmCI{} & \sHarm{} \sHarmCI{} \\
-harm:help at $\tau=0.05$ & \vRatioAFive{} & \sRatioAFive{} \\
-best subset proper / empty (H1b) & \vNonMono{} / \vBestEmptyShare{} & \sNonMono{} / \sBestEmptyShare{} \\
-within-actor reliability (format) & \vRelFormat{} \vRelFormatCI{} & \sRelFormat{} \sRelFormatCI{} \\
-A1 vs A2, Spearman (H1c) & \vXAB{} \vXABCI{} & \sXAB{} \sXABCI{} \\
-A1 vs A3, Spearman & \vXAC{} \vXACCI{} & \sXAC{} \sXACCI{} \\
-A2 harm rate & \vHarmBZero{} & \sHarmBZero{} \\
-$\aev$ vs $\Delta$resolved (H2) & \vHtwo{} \vHtwoCI{} & \sHtwo{} \sHtwoCI{} \\
-$\aev$ vs $\Delta$F2P fraction & \vFtwoP{} \vFtwoPCI{} & \sFtwoP{} \sFtwoPCI{} \\
-probe AUROC (H3) & \vAucProbe{} \vAucProbeCI{} & \sAucProbe{} \sAucProbeCI{} \\
-probe gate vs random same size & \vPolGate{} / \vPolRandom{} & \sPolGate{} / \sPolRandom{} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-% TODO-AFTER-SMITH: describe which findings replicate (Table tab:twodata).
 
 % =============================================================================================
 \section{Discussion}\label{sec:discussion}
 
 \paragraph{What $\aev$ measures at agent checkpoints.}
-% TODO-AFTER-EXT: the reading depends on the reliability ceiling and the placebos:
-%  (a) high within-actor reliability + content effect above placebo -> AEV is a stable,
-%      content-driven but actor-specific property that does not transfer to behaviour;
-%  (b) low reliability or real ~ placebo -> AEV at checkpoints is dominated by presence/format
-%      effects and is not a measure of evidence value at all.
-Three results constrain the interpretation. The measure is actor-specific to the point of
-reversing sign between a fine-tuned agent and a general code model; it does not track the
-agent's executed outcomes; and its large values are mostly negative for the fine-tuned agent. A
-plausible mechanism for the last point is distribution shift: an agent fine-tuned on trajectories
-without harness evidence is pushed off its training distribution by any inserted evidence block,
-whereas a general instruction-tuned model is not.
+We set out two readings before the controls were run. If within-actor reliability were high and
+real items beat their placebos, $\aev$ would be a stable, content-driven but actor-specific property
+that simply does not transfer to behaviour. If reliability were low or real items scored like
+placebos, $\aev$ at checkpoints would be dominated by presence and format effects and would not
+measure the value of the evidence at all. The data favour the second reading. Re-rendering the
+same content agrees with the original only at $\rho=\vRelFormat$; almost all item values lie inside
+the resulting noise floor; and a same-family item from an unrelated task is worth as much as the
+real one and correlates with it as strongly as a re-render does. What the label mostly encodes is
+how receptive the checkpoint is to \emph{any} card of that kind.
+
+Within that, the measure is also specific to the actor beyond its noise: A1 and its own base model
+agree far less ($\rho=\vXAC$) than A1 agrees with itself ($\rho=\vRelFormat$), while the two actors
+without agent fine-tuning agree more with each other. Agent fine-tuning thus changes which items
+the likelihood prefers without changing how often evidence hurts in aggregate. The harness has the
+same effect at larger scale: the same weights rated \pHarm{} of items harmful outside their training
+format and \vHarm{} inside it. A plausible mechanism for both is distribution shift: an agent
+fine-tuned on trajectories without harness evidence is pushed off its training distribution by an
+inserted evidence block, more so when the surrounding context is already unfamiliar. None of these
+properties carries over to behaviour: in both harnesses the measure does not track executed
+outcomes.
 
 \paragraph{Implications for evidence selection.} Retrievers and context filters trained on
 gold-likelihood labels~\citep{shi2024replug,wang2025rlcoder} inherit the properties of the label.
 Our results caution against transferring such labels into agent harnesses without validation:
-in our setting the label would teach a selector to deliver nothing much of the time, its
-judgements would not transfer to a different model, and its rankings would not predict what the
-agent does. For harness designers, the robust finding is negative in a useful way: delivering less
-was never worse than delivering everything, and no learned gate beat a size-matched random one.
+the item the label ranks best was not more useful to the agent than the one it ranks worst, and
+the label's verdict on the same evidence changed with the harness. Under the label itself,
+delivering everything was the best choice at only \vBestAllShare{} of checkpoints, yet no
+runtime predictor could exploit that: the probe gate was worth \vPolGate{} against \vPolRandom{} for
+a random gate of the same size and \vPolAll{} for delivering everything. A selector trained on this
+label would learn checkpoint-level receptiveness, which a placebo shares, rather than which item to
+deliver.
 
 \paragraph{Relation to prior findings.} Our RQ1 phenomena (non-monotone set value, no universal
-best set) replicate the single-turn findings of \citet{parasaram2025fact} inside agent states. Our
-H1c result extends the model-specific utility found in question answering~\citep{zhang2026specific}
-to coding agents, and is stronger: the two actors disagree on sign, not only on rank. Our RQ3 null
-agrees with the near-chance performance of adaptive-retrieval gates~\citep{moskvoretskii2025adaptive}
-and contrasts with probes that decode an agent's \emph{own} outcome~\citep{silva2026latent}: hidden
-states may encode whether the agent is on track, but not the counterfactual effect of an item.
+best set) replicate the single-turn findings of \citet{parasaram2025fact} inside agent states. The
+harness dependence parallels reports that harness choice changes coding agents' cost and failure
+modes~\citep{vats2026scaffold}; here it changes the measured value of evidence. The actor
+specificity of value matches findings that passage utility in question answering is specific to
+the model that reads it~\citep{zhang2026specific}; we add that, at agent checkpoints, the
+disagreement exceeds the measure's own noise and appears between a model and its own base model.
+The weak harm predictors match a benchmark in which several adaptive-retrieval gates performed near
+chance~\citep{moskvoretskii2025adaptive}. Probes on coding-agent hidden states can decode whether
+the agent's own code passes tests~\citep{silva2026latent}; our probe target, the signed effect of
+one evidence item, is much less decodable, and the placebo results suggest why: little of it
+depends on the item.
 
 % =============================================================================================
 \section{Threats to Validity}\label{sec:threats}
 
 \paragraph{Construct validity.} $\aev$ scores one reference edit (or the best of several) at the
 next turn; an agent may reach a correct fix by another route. This is part of what we test (RQ2),
-and edit-token values address the dilution of the signal by tool-call syntax. Resolution is a
+and edit-token values address the dilution of the signal by tool-call syntax.
+References from resolved rollouts can contain the agent's scratch files (e.g.\ debugging scripts);
+one reference rule was kept for all labels. Resolution is a
 coarse outcome at a \vResolvedRate{} base rate; we added the fail-to-pass fraction as a continuous
 secondary outcome before validation began.
 
 \paragraph{Internal validity.} All rollouts were collected with one seed per task; branches use two
-seeds per arm. All phases share one precision (NF4), so conclusions are about the quantized actor.
-Branches ran with four workers on one host, so a branch can reach the cost cap at a different step
-than the original rollout; all arms of a checkpoint run under the same conditions. Two analysis
-bugs (joint dimensionality reduction that swamped non-hidden features; in-sample calibration) were
-found and fixed during the study; neither changes a conclusion (Appendix~\ref{app:deviations}).
+seeds per arm and three workers on one host, and all arms of a checkpoint run under the same
+conditions. Rollouts and likelihoods use FP8 on one engine; hidden-state features use the same
+weights in NF4, so the RQ3 probes read a slightly different numerical model. The harness was
+rebuilt after the pilot results were known. The change was justified by harness diagnostics, every
+pilot result is reported, and no hypothesis threshold, label, estimator or test was changed.
+Two analysis bugs (joint dimensionality reduction that swamped non-hidden features; in-sample
+calibration) were found and fixed during the study; neither changes a conclusion
+(Appendix~\ref{app:deviations}).
 
-\paragraph{External validity.} Two datasets (SWE-bench Lite: real 2023 issues; SWE-smith:
-synthetic bugs in real repositories), both Python, one primary agent, and our own harness.
-SWE-bench Lite predates the actors' training, so memorization is
-possible~\citep{liang2025sweillusion}; our memorization split shows harm is higher, not lower, on
-less-memorized tasks, and the SWE-smith replication uses repositories absent from the primary
-actor's synthetic training data (Section~\ref{sec:smith}). Neither dataset is guaranteed to be
-absent from the actors' pre-training corpora; other languages and other agent scaffolds are
-outside our scope.
+\paragraph{External validity.} One dataset (SWE-bench Lite: real 2023 Python issues), one primary
+agent, and a reproduction of its own training scaffold. The replication on synthetic bugs in
+repositories absent from the primary actor's training data was prepared but not run
+(Section~\ref{sec:smith}). SWE-bench Lite predates the actors' training, so memorization is
+possible~\citep{liang2025sweillusion}; our memorization split finds no difference in harm between
+the more- and less-memorized halves, and in the pilot harm was higher on the less-memorized half.
+The dataset is not guaranteed to be absent from the actors' pre-training corpora; other languages
+and other agent scaffolds are outside our scope. The second actor scored only checkpoints that fit
+its 24{,}576-token context (\vXABN{} of \vItems{} items), so H1c for A2 describes shorter
+checkpoints; A3 scored all items and gives the same conclusion.
 
-\paragraph{Conclusion validity.} RQ2 has 30 checkpoints and rare resolution, so we report it as a
-bounded null with an equivalence test rather than as proof of no relation. Exploratory tests are
+\paragraph{Conclusion validity.} RQ2 has 30 checkpoints and \vHtwoZero{} zero resolution deltas,
+so we report it as a bounded null with an equivalence test rather than as proof of no relation. Exploratory tests are
 Holm-corrected as a family and labelled as such. Every number in this paper is generated from the
 run's artefacts by scripts in the replication package.
 
 % =============================================================================================
 \section{Conclusion}\label{sec:conclusion}
-Gold-likelihood evidence value, the label behind several context-selection methods, fails three
-validity checks inside a coding agent's trajectory: it does not track executed outcomes, it does
-not agree across actors, and harm under it cannot be predicted at runtime better than by delivering
-fewer items at random. Under the measure itself, most harness evidence is neutral, large effects are
-mostly harmful, and delivering nothing is often best. Evidence-selection methods for agents should
-be validated against executed behaviour and across models before their labels are trusted.
+Gold-likelihood evidence value, the label behind several context-selection methods, does not track
+executed outcomes inside a coding agent's trajectory: the item it ranks best is not more useful to
+the agent than the item it ranks worst, in either of two harnesses. Its verdict on the same
+evidence also depends on the harness: \pHarm{} of items were harmful when the actor ran outside its
+training format and \vHarm{} when it ran in it. Under the measure, the best evidence set is rarely
+everything. The label is not a property of the evidence: two other actors, one of them the agent's
+own base model, rank the same items differently, beyond the label's own noise; and an item from an
+unrelated task scores as well as the real one. Harm can be predicted only weakly, and gating by the
+best predictor is worth no more than gating at random.
+Evidence-selection methods for agents should be validated against executed behaviour, in the
+harness they will be deployed in, before their labels are trusted.
 
 \section*{Data Availability}\label{sec:data}
 The replication package contains the study code (harness, producers, estimators, analyses), the
