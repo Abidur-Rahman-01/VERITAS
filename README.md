@@ -635,16 +635,17 @@ task-clustered bootstrap is the primary analysis).
 
 | Need | What exactly | Where it comes from | Step |
 |---|---|---|---|
-| Machine | 1 NVIDIA GPU with 24 GB, 64 GB RAM, ≥ 400 GB free disk, Ubuntu (or WSL2), Docker without sudo | — | §1–§2 of this README |
+| Machine | 1 NVIDIA GPU (A1: 24 GB; Qwen3-Coder-30B: ≥ 48 GB), 64 GB RAM, ≥ 400 GB free disk, Ubuntu (or WSL2), Docker without sudo | — | §1–§2 of this README |
 | Code | branch `tcav-main-track` | GitHub | T1 |
 | Agent model (A1) | `Lego-X/SWE-Lego-Qwen3-8B` at revision `00f37992485b78e9579a2674161d512781aee21e` (16 GB) | Hugging Face | T2 |
+| More agents | `Qwen/Qwen3-Coder-30B-A3B-Instruct` (61 GB), `mistralai/Devstral-Small-2507` (47 GB), pinned revisions | Hugging Face | T11 |
 | Generation server | vLLM (separate virtual environment), FP8 weights + FP8 KV cache, served name `actor1`, port 8000 | PyPI | T3 |
 | Feature server (GATE arm of step T10 only) | `veritas serve` (HF, NF4), port 8765 | this repository | T10 |
 | Benchmark | SWE-bench Lite, `SWE-bench/SWE-bench_Lite` at revision `b0dde1093fe417d83b7184254edf8199c1f0dff5`, split `test` (300 tasks) | Hugging Face | T2b (only when the v4 run is rebuilt) |
 | Task environments | one Docker image per task, `swebench/sweb.eval.x86_64.<id>:latest` | Docker Hub | T2 |
 | v4 run data | `runs/actor1-lite-v4/` (tasks, split, checkpoint exports, labels, validation branches, trained gate) and `runs/actor1-lite-v4-scorer/` (paraphrases) | the v4 host (copy) or a rebuild (T2b) | T2 |
 
-No API key and no frontier model are needed. Other agents are a config change (T11).
+No API key and no frontier model are needed. More agents are config only (T11).
 
 ### T1. Get the code on the GPU host
 
@@ -654,7 +655,7 @@ cd veritas
 git fetch && git checkout tcav-main-track && git pull
 uv sync --extra dev --extra gpu --extra data
 uv run python -c "import torch; print(torch.cuda.is_available())"    # must print True
-uv run pytest -q tests/tcav          # expected: 46 passed (no GPU, no Docker needed)
+uv run pytest -q tests/tcav          # expected: 48 passed (no GPU, no Docker needed)
 ```
 
 If `cuda.is_available()` is `False`, install the torch build matching the driver (§3).
@@ -905,13 +906,110 @@ Section "T7 end-to-end": resolve rate, tokens, credits and items delivered per a
 each baseline on paired (task, seed) blocks with task-clustered CIs and Holm-adjusted McNemar
 p-values. Every rollout is one file under `evaluate/`; reruns resume.
 
-### T11. Other agents later (no code change)
+### T11. More agents: Qwen3-Coder-30B-A3B and Devstral-Small (no code change)
 
-The model is configuration only. `configs/tcav/example_other_local_agent.yaml` (another local
-model behind vLLM's OpenAI-compatible server) and `configs/tcav/example_api_agent.yaml` (an API
-model; the key is read from an environment variable) show the two cases. Each agent is measured
-on **its own** checkpoints: collect them first with the v4 pipeline and a v4-style config for
-that agent, then point `source.config` at it.
+Each agent is measured on **its own** checkpoints (on-policy), collected with the v4 harness on
+the same SWE-bench Lite tasks and the same repository split as A1. Run the agents one after
+another; each needs the GPU to itself.
+
+| Agent | Hugging Face repo @ revision | Size | Served as | Study config | TCAV config |
+|---|---|---|---|---|---|
+| A1 SWE-Lego-Qwen3-8B | `Lego-X/SWE-Lego-Qwen3-8B` @ `00f37992…` | 16 GB | `actor1` | `configs/swe_bench_lite_v4.yaml` | `configs/tcav/stage1_a1_lite.yaml` |
+| Qwen3-Coder-30B-A3B | `Qwen/Qwen3-Coder-30B-A3B-Instruct` @ `b2cff646eb4bb1d68355c01b18ae02e7cf42d120` | 61 GB | `qwen3coder30b` | `configs/swe_bench_lite_v4_qwen3coder30b.yaml` | `configs/tcav/stage1_qwen3coder30b.yaml` |
+| Devstral-Small-2507 (24B) | `mistralai/Devstral-Small-2507` @ `bd165ab26cebbcc2eea2c4ecbfc07f3ac42b3c39` | 47 GB | `devstral` | `configs/swe_bench_lite_v4_devstral.yaml` | `configs/tcav/stage1_devstral.yaml` |
+
+All agents run with FP8 weights and FP8 KV cache at a 49,152-token context, so they differ in
+weights, not in harness limits. GPU memory: Qwen3-Coder ≈ 31 GB of FP8 weights, Devstral ≈ 24 GB,
+plus KV cache; label and feature phases for Qwen3-Coder also load it in the HF feature server
+(FP8, ≈ 31 GB), which runs with vLLM stopped.
+
+What each agent provides:
+
+| | A1 | Qwen3-Coder-30B | Devstral |
+|---|---|---|---|
+| Next-action TCAV (T2, T3), ladder, k-step | yes | yes | yes |
+| PARA noise floor | v4 paraphrases | made in the `twins` phase | made in the `twins` phase |
+| AEV_LL labels (T4) | v4 | `veritas label` | **no**: no teacher-forced scoring through a chat endpoint |
+| Criterion check (T5), GATE arm (T7) | yes | not run | no |
+
+**1. Download** (both):
+
+```bash
+uv run hf download Qwen/Qwen3-Coder-30B-A3B-Instruct --revision b2cff646eb4bb1d68355c01b18ae02e7cf42d120 \
+    --local-dir /home/user/models/Qwen3-Coder-30B-A3B-Instruct
+uv run hf download mistralai/Devstral-Small-2507 --revision bd165ab26cebbcc2eea2c4ecbfc07f3ac42b3c39 \
+    --local-dir /home/user/models/Devstral-Small-2507
+```
+
+**2. Prepare the agent's study** (no GPU; reuses A1's tasks, gold validation and split). Shown
+for Qwen3-Coder; for Devstral use `A=configs/swe_bench_lite_v4_devstral.yaml`:
+
+```bash
+A=configs/swe_bench_lite_v4_qwen3coder30b.yaml
+test -f data/raw/swe_bench_lite.jsonl || uv run veritas fetch-data --config $A
+uv run veritas prepare       --config $A
+uv run veritas validate-gold --config $A --workers 3
+uv run veritas screen        --config $A
+uv run veritas split         --config $A --reuse-split runs/actor1-lite-v4/split.json
+```
+
+**3. Start vLLM for the agent** (stop any other vLLM first; one terminal, leave it running):
+
+```bash
+source ~/vllm-env/bin/activate
+# Qwen3-Coder-30B-A3B
+vllm serve /home/user/models/Qwen3-Coder-30B-A3B-Instruct \
+    --served-model-name qwen3coder30b --host 127.0.0.1 --port 8000 \
+    --quantization fp8 --kv-cache-dtype fp8 --enable-prefix-caching \
+    --max-model-len 49152 --gpu-memory-utilization 0.90 --seed 0
+# Devstral-Small-2507 (Mistral tokenizer: vLLM renders the prompt)
+vllm serve /home/user/models/Devstral-Small-2507 \
+    --tokenizer-mode mistral --config-format mistral --load-format mistral \
+    --served-model-name devstral --host 127.0.0.1 --port 8000 \
+    --quantization fp8 --kv-cache-dtype fp8 --enable-prefix-caching \
+    --max-model-len 49152 --gpu-memory-utilization 0.90 --seed 0
+curl -s http://127.0.0.1:8000/v1/models      # lists the served name
+```
+
+**4. Format gate** (20 bare smoke rollouts; the agent must use the v4 OpenHands tool format):
+
+```bash
+T=configs/tcav/stage1_qwen3coder30b.yaml      # or configs/tcav/stage1_devstral.yaml
+uv run python -m veritas.tcav format-gate --config $T --workers 3
+cat runs/tcav/qwen3coder30b-lite-stage1/format_gate.json
+```
+
+`"passed": true` needs fewer than 5% malformed turns and at least 4 of 20 resolved. Report the
+numbers either way. **If it fails, stop for this agent**: the fallback (a native
+function-calling profile) changes v4 code and needs a separate decision (spec §7).
+
+**5. Collect the agent's checkpoints** (days; resumable):
+
+```bash
+uv run veritas collect --config $A --workers 3
+uv run veritas status  --config $A
+# Qwen3-Coder only, optional, for T4 (AEV_LL on its own checkpoints, scored on vLLM):
+uv run veritas label   --config $A --workers 3
+```
+
+**6. TCAV Stage 1 on the agent's checkpoints**:
+
+```bash
+uv run python -m veritas.tcav preflight --config $T
+uv run python -m veritas.tcav relevance --config $T --workers 2
+uv run python -m veritas.tcav twins     --config $T --workers 2   # also writes PARA paraphrases
+uv run python -m veritas.tcav sample    --config $T --workers 4
+uv run python -m veritas.tcav kstep     --config $T --workers 2
+uv run python -m veritas.tcav report    --config $T
+```
+
+`runs/tcav/<tcav_id>/report.md` has the same sections as A1's, so the agents are compared section
+by section (presence, information, ladder, k-step).
+
+**API or other local models.** The model is configuration only:
+`configs/tcav/example_other_local_agent.yaml` and `configs/tcav/example_api_agent.yaml` (the key
+is read from an environment variable) show the two cases. The same rule holds: collect the
+agent's own checkpoints first, then point `source.config` at its study config.
 
 ## Rules the code enforces
 

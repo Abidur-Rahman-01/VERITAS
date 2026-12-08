@@ -19,6 +19,7 @@ from .conditions import condition_messages
 from .config import LADDER_CONDITIONS, TcavConfig
 from .ladder import ladder_cards
 from .observed import OBSERVED, build_observed_twin, find_irrelevant_failures
+from .paraphrase import own_paraphrase
 from .relevance import compute_relevance, python_functions
 from .sample import sample_next_action, sample_seed
 from .sandbox import open_checkpoint
@@ -198,6 +199,12 @@ def run_twins(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
                 sandbox.restore_tree(export["tree_hash"])
         finally:
             sandbox.close()
+        def paraphrase_of(real: dict) -> dict | None:
+            para = source.paraphrase(real)
+            if para is None and cfg.twins.generate_paraphrases:
+                para = own_paraphrase(store, backend, real)
+            return para
+
         arms = {u["evidence_id"]: u.get("arm", "") for u in selection["items"] if u["key"] == key}
         items = []
         for evidence_id in ids:
@@ -209,7 +216,7 @@ def run_twins(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
                           "arm": arms.get(evidence_id, ""), "sampled": evidence_id in sampled,
                           "real": real, "twin": twin.twin if twin.ok else None,
                           "twin_result": twin.to_json(), "stratum": twin.stratum,
-                          "para": source.paraphrase(real), "aev_single": aev.get(evidence_id)})
+                          "para": paraphrase_of(real), "aev_single": aev.get(evidence_id)})
         set_unit = None
         if validation:
             order = [i.evidence_id for i in canonical_order(

@@ -59,6 +59,9 @@ class SamplingConfig(Strict):
 class TwinConfig(Strict):
     length_tolerance: float = 0.10
     rewrite_max_new_tokens: int = 400
+    # Agents without a v4 scorer run: build the PARA paraphrases here, with the v4 procedure
+    # (same prompt, acceptance rule, seed and greedy decoding), cached under the TCAV run dir.
+    generate_paraphrases: bool = False
 
 
 class ObservedConfig(Strict):
@@ -96,6 +99,17 @@ class EvaluateConfig(Strict):
     max_tasks: int | None = None
 
 
+class FormatGateConfig(Strict):
+    """Spec section 7: a new agent runs in the v4 OpenHands format only if, on a smoke sample,
+    under max_error_share of its turns are malformed and at least min_resolved tasks resolve."""
+
+    n_tasks: int = 20
+    seed: int = 50
+    splits: list[str] = Field(default_factory=lambda: ["train", "dev"])
+    max_error_share: float = 0.05
+    min_resolved: int = 4
+
+
 class RelevanceConfig(Strict):
     coverage: bool = True
     coverage_timeout: int = 900
@@ -128,6 +142,7 @@ class TcavConfig(Strict):
     kstep: KStepConfig = Field(default_factory=KStepConfig)
     selector: SelectorConfig = Field(default_factory=SelectorConfig)
     evaluate: EvaluateConfig = Field(default_factory=EvaluateConfig)
+    format_gate: FormatGateConfig = Field(default_factory=FormatGateConfig)
     analysis: AnalysisConfig = Field(default_factory=AnalysisConfig)
 
     @property

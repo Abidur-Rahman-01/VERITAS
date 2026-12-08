@@ -53,6 +53,20 @@ def make_arm(arm: str, study: Study, tcav: TcavPolicy, task) -> Policy:
     raise ValueError(arm)
 
 
+def rollout(study: Study, source: Source, backend: Backend, task, policy: Policy, seed: int):
+    """One full v4-harness rollout under ``policy``, graded by the v4 grader."""
+    sandbox = study.open(task)
+    try:
+        harness = study._harness(task, sandbox, policy, seed)
+        state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
+                              profile=source.study_cfg.agent.profile, repo=task.repo)
+        result = Agent(backend, sandbox, source.study_cfg.agent, source.study_cfg.cost,
+                       harness, seed).run(state)
+    finally:
+        sandbox.close()
+    return result, _grade(source, task, result.final_diff)
+
+
 def held_out_tasks(cfg: TcavConfig, source: Source) -> list[str]:
     split = source.split()
     tasks = sorted(t for t, part in split.items() if part in cfg.evaluate.splits)
@@ -73,17 +87,8 @@ def run_evaluate(cfg: TcavConfig, source: Source, store: Store, backend: Backend
         if out.exists():
             return False
         task = tasks[task_id]
-        policy = make_arm(arm, study, tcav, task)
-        sandbox = study.open(task)
-        try:
-            harness = study._harness(task, sandbox, policy, seed)
-            state = initial_state(task.problem_statement, sandbox.workdir, sandbox,
-                                  profile=source.study_cfg.agent.profile, repo=task.repo)
-            result = Agent(backend, sandbox, source.study_cfg.agent, source.study_cfg.cost,
-                           harness, seed).run(state)
-        finally:
-            sandbox.close()
-        graded = _grade(source, task, result.final_diff)
+        result, graded = rollout(study, source, backend, task,
+                                 make_arm(arm, study, tcav, task), seed)
         delivered = [e for e in result.state.events if e.get("type") == "checkpoint"]
         atomic_write_json(out, {
             "task_id": task_id, "repo": task.repo, "seed": seed, "arm": arm,

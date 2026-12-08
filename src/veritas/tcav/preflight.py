@@ -79,7 +79,9 @@ def preflight(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
     para = sum(source.paraphrase(i) is not None for k, e in exports.items() for i in e["items"]
                if i["evidence_id"] in {u["evidence_id"] for u in selection["items"]})
     check("paraphrases", para > 0, f"{para}/{len(selection['items'])} items have an accepted "
-          "v4 paraphrase (PARA condition)", warn=True)
+          "v4 paraphrase (PARA condition)"
+          + ("; the rest are generated in the twins phase" if cfg.twins.generate_paraphrases
+             else ""), warn=True)
     tasks = source.tasks()
     snap = rebuild = missing = 0
     for export in exports.values():

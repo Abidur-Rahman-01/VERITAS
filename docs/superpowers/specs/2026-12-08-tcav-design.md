@@ -212,7 +212,7 @@ whose twin cannot be built are dropped, not replaced, and counted. The compariso
 seeds per arm, T5 is expected to be underpowered; it is preregistered as secondary, and the outcome's
 seed-to-seed reliability (audit plan C4) is reported as its ceiling.
 
-## 7. Agents and benchmarks (24 GB)
+## 7. Agents and benchmarks
 
 Each agent needs **its own** trajectories and checkpoints (on-policy), collected with the existing
 v4 pipeline and a new config per agent. Checkpoints from actor 1 are reused only for actor 1.
@@ -229,12 +229,16 @@ existing module (`agent.py`, `config.py`) may be edited, additively, with the v4
 v4 tests unchanged, and only after the user approves that specific change. If the fallback is not
 approved, the agent is replaced by the 14B fallback.
 
-| Agent | Family | Why | Fit on 24 GB |
+| Agent | Family | Why | Serving (decided 2026-12-09, larger GPU) |
 |---|---|---|---|
-| SWE-Lego-Qwen3-8B (A1) | Qwen3, SWE-tuned | The audit's agent; reuses v4 checkpoints | FP8, as in v4 |
-| Devstral-Small (24B) | Mistral, OpenHands-trained | Different family; trained in the same scaffold | 4-bit; **to verify**: weights + KV at ≥32k context |
-| Qwen3-Coder-30B-A3B | Qwen3 MoE, coder | Larger scale; the audit's preregistered A2 that did not fit 16 GB | 4-bit; **to verify** context length |
-| Fallback | Qwen2.5-Coder-14B | If one of the above does not fit at a usable context | 4-bit, as in the audit |
+| SWE-Lego-Qwen3-8B (A1) | Qwen3, SWE-tuned | The audit's agent; reuses v4 checkpoints | vLLM FP8, as in v4 |
+| Devstral-Small-2507 (24B) | Mistral, OpenHands-trained | Different family; trained in the same scaffold | vLLM FP8, 49,152 context; chat endpoint (no HF tokenizer): no AEV_LL labels, no GATE |
+| Qwen3-Coder-30B-A3B | Qwen3 MoE, coder | Larger scale; the audit's preregistered A2 that did not fit 16 GB | vLLM FP8, 49,152 context, same path as A1 (labels possible) |
+| Fallback | Qwen2.5-Coder-14B | If an agent fails the format gate and the native profile is not approved | as in the audit |
+
+Implementation: study configs `configs/swe_bench_lite_v4_{qwen3coder30b,devstral}.yaml`, TCAV
+configs `configs/tcav/stage1_{qwen3coder30b,devstral}.yaml`, the `format-gate` phase, and PARA
+paraphrases made in the twins phase with the v4 procedure (`twins.generate_paraphrases`).
 
 ### 7.1 Swapping in other models later (decided)
 

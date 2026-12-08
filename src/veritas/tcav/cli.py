@@ -15,7 +15,7 @@ from .pipeline import run_relevance, run_sample, run_twins
 from .preflight import preflight
 from .store import Source, Store, make_agent_backend, token_counter
 
-PHASES = ("preflight", "relevance", "twins", "sample", "kstep", "report", "train-selector",
+PHASES = ("format-gate", "preflight", "relevance", "twins", "sample", "kstep", "report", "train-selector",
           "evaluate", "all")
 
 
@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None, backend: Backend | None = None,
     cfg = load_tcav_config(args.config)
     source = Source(cfg)
     store = Store(cfg)
-    needs_model = args.phase in ("preflight", "twins", "sample", "kstep", "train-selector",
+    needs_model = args.phase in ("format-gate", "preflight", "twins", "sample", "kstep", "train-selector",
                                  "evaluate", "all")
     agent = backend if backend is not None else (make_agent_backend(cfg, source)
                                                  if needs_model else None)
@@ -42,7 +42,11 @@ def main(argv: list[str] | None = None, backend: Backend | None = None,
     phases = (["preflight", "relevance", "twins", "sample", "report"] if args.phase == "all"
               else [args.phase])
     for phase in phases:
-        if phase == "preflight":
+        if phase == "format-gate":
+            from .formatgate import run_format_gate
+
+            results[phase] = run_format_gate(cfg, source, store, agent, count, args.workers)
+        elif phase == "preflight":
             results[phase] = preflight(cfg, source, store, agent, count, image_exists)
             if not results[phase]["ok"]:
                 print(json.dumps(results, indent=2))

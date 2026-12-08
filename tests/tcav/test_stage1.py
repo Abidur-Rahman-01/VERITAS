@@ -134,3 +134,32 @@ def test_selector_ridge_recovers_a_linear_signal_and_threshold():
     pred = np.array([0.1, 0.5, 0.9])
     assert choose_threshold(pred, np.array([-1.0, 0.5, 0.5])) == 0.5
     assert choose_threshold(pred, np.array([-1.0, -1.0, -1.0])) > 0.9  # deliver nothing
+
+
+def test_format_gate_and_own_paraphrases_for_a_new_agent(tmp_path, v4_run, tcav_backend):
+    """A new agent has no v4 scorer run: the gate runs bare smoke rollouts, and the twins phase
+    writes PARA paraphrases with the v4 procedure into the TCAV run dir."""
+    v4_config, _ = v4_run
+    config = _config(tmp_path, v4_config, tcav_id="new-agent",
+                     twins={"generate_paraphrases": True},
+                     format_gate={"n_tasks": 2, "splits": ["train"], "min_resolved": 0,
+                                  "max_error_share": 1.0})
+    assert main(["format-gate", "--config", config], backend=tcav_backend) == 0
+    run = tmp_path / "tcav" / "new-agent"
+    gate = read_json(run / "format_gate.json")
+    assert gate["n_tasks"] >= 1 and gate["turns"] > 0 and gate["malformed_share"] is not None
+    for phase in ("relevance", "twins"):
+        assert main([phase, "--config", config], backend=tcav_backend) == 0, phase
+    assert list((run / "paraphrases").glob("*.json"))
+
+
+def test_turn_counts_flags_only_harness_format_replies():
+    from veritas.openhands import NO_CALL_REPLY
+    from veritas.tcav.formatgate import turn_counts
+
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "task"},
+                {"role": "assistant", "content": "no call"},
+                {"role": "user", "content": NO_CALL_REPLY},
+                {"role": "assistant", "content": "<function=think>"},
+                {"role": "user", "content": "EXECUTION RESULT of [think]:"}]
+    assert turn_counts(messages) == (2, 1)

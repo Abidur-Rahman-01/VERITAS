@@ -1,0 +1,110 @@
+# TCAV agent: Devstral-Small-2507 (Mistral family, OpenHands-trained) on SWE-bench Lite with the
+# v4 harness (spec section 7). Same tasks, split (reused from actor 1), evidence, caps and grader
+# as configs/swe_bench_lite_v4.yaml. Devstral ships no Hugging Face tokenizer, so generation goes
+# through vLLM's chat endpoint: no teacher-forced scoring (no AEV_LL labels, so no T4 and no GATE
+# arm for this agent) and no hidden states. Evidence producers write JSON without a prefill.
+study_id: devstral24b-lite-v4
+root: runs
+
+backend:
+  # OpenAI-compatible chat endpoint of vLLM (served name devstral). The OpenHands function list
+  # is in the system prompt; tool calls are parsed from the reply text, as for actor 1.
+  kind: openai
+  base_url: http://127.0.0.1:8000
+  model: devstral
+  # Devstral model card: temperature 0.15.
+  temperature: 0.15
+  top_p: 0.95
+  max_new_tokens: 2048
+  request_timeout_seconds: 900
+
+server:
+  # mistralai/Devstral-Small-2507 @ bd165ab26cebbcc2eea2c4ecbfc07f3ac42b3c39 (24B, dense).
+  # Read only for its context limit; no HF server runs for this agent.
+  model_path: /home/user/models/Devstral-Small-2507
+  max_context_tokens: 49152
+
+sandbox:
+  kind: docker
+  workdir: /testbed
+  memory: 8g
+  cpus: 2
+  command_timeout_seconds: 180
+  grade_timeout_seconds: 1800
+  keep_snapshots: true
+
+agent:
+  # OpenHands-0.53 CodeAct format, as in the actor's SFT data (src/veritas/openhands.py).
+  profile: openhands
+  # SWE-Lego: max 100 turns in training rollouts and evaluation (infer.sh MAX_ITER=100);
+  # training trajectories have a median of 57 assistant turns (p90 84).
+  max_steps: 100
+  max_checkpoints: 2
+  # Training observations: p50 917, p90 5,545 chars; OpenHands truncates at 30,000 (and clips
+  # file views at 16,000), with the same marker strings (openhands.truncate, _clip_file).
+  max_observation_chars: 30000
+  # Training contexts end at p50 43.5k tokens; the GPU allows 49,152. The v4 smoke hit the limit
+  # in 3 of its first 4 rollouts, so old observations are masked at 75% of the limit (OpenHands
+  # ObservationMaskingCondenser; Lindenbauer et al. 2025: masking matches LLM summarisation on
+  # SWE-bench Verified at about half the cost).
+  mask_trigger_tokens: 36864
+  mask_keep_last: 10
+  credit_cap: 400
+  wall_seconds: 3600
+
+evidence:
+  families: [F1, F2, F3, F4, F5, F6]
+  test_timeout_seconds: 300
+  max_items_per_family: 2
+  max_item_chars: 1500
+  packet_token_cap: 1500
+  producer_max_new_tokens: 400
+  producer_prefix: ""        # the chat endpoint cannot prefill a reply
+
+cost:
+  per_token: 0.002
+  per_sandbox_second: 0.05
+  # v1-v3 re-charged the whole prompt at every step (quadratic in steps), which ended 55% of
+  # v3 rollouts at credit_cap. With a prefix-cached server only new prompt tokens are computed.
+  prompt_accounting: incremental
+
+data:
+  dataset_path: data/raw/swe_bench_lite.jsonl
+  source: swe_bench_lite
+  hf_dataset: SWE-bench/SWE-bench_Lite
+  hf_revision: b0dde1093fe417d83b7184254edf8199c1f0dff5
+  hf_split: test
+  created_after: null
+  require_pytest_parser: false
+  max_patch_files: null
+  exclude_ids_path: null
+  exclude_hf_datasets: []
+  max_tasks: null
+
+split: {train: 0.90, dev: 0.10, confirm: 0.0, salt: veritas-v2-split}
+screen: {seeds: [], min_successes: 0, max_successes: 0}
+collect_seeds: [10]
+label: {reference_format: edit, reference_set: all_passing, normalize_per_token: true, item_level: true}
+validate: {n_checkpoints: 30, seeds_per_arm: 2, seed_base: 1000}
+
+probe:
+  models: [logistic, mlp, gbt]
+  feature_sets: [item, logprob, hidden, full, full_no_state, no_hidden, item_state]
+  folds: 5
+  gate_model: logistic
+  gate_features: full
+  maniple_model: gbt
+  maniple_features: item_state
+  positive_threshold: 0.0
+  tau_grid: [-0.05, 0.0, 0.05]
+  cv_groups: task
+
+confirm:
+  seeds: [20, 21, 22]
+  arms: [NONE, RESAMPLE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED]
+  primary: [GATE, ALL]
+  secondary: [[GATE, FIX], [GATE, MANIPLE], [GATE, QUALITY], [GATE, RESAMPLE]]
+  gate_threshold: 0.0
+  quality_threshold: 0.6
+  regression_margin: 0.02
+  bootstrap_samples: 5000
