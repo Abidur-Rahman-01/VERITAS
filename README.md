@@ -612,6 +612,107 @@ docker images 'veritas-snap' -q | xargs -r docker rmi -f
 - **Hardware verification.** The Docker and CUDA paths are exercised for the first time by the
   smoke test in §7. Throughput numbers in docs §9.2 are planning estimates until then.
 
+## TCAV (main-track follow-up, branch `tcav-main-track`)
+
+TCAV asks whether the agent acts on the *information* in a feedback item or only on the fact that
+feedback arrived. For each evidence item at a frozen v4 checkpoint, it samples the agent's next
+action 16 times under NONE (neutral packet), REAL (the item), TWIN (the same item pointing at an
+execution-checked irrelevant location, same format and length) and PARA (the v4 paraphrase).
+A gold-hint ladder (L3 gold file + function, L2 gold file, L1 irrelevant location) is the
+positive control. Design: `docs/superpowers/specs/2026-12-08-tcav-design.md`. Plan:
+`docs/superpowers/plans/2026-12-08-tcav-stage0.md`. The v4 code, configs and results are not
+changed; TCAV lives in `src/veritas/tcav/`, `configs/tcav/` and `tests/tcav/`.
+
+**Implemented now (Stage 0):** preflight, relevance (gold + FAIL_TO_PASS call trace), F5/F6
+twins, the ladder, next-action sampling, estimands and the report. **Not yet:** observed-family
+twins F1–F4 (their yield is part of the Stage 0 gate), the criterion check against the v4
+branches, the k-step extension and the selector.
+
+### T1. Get the code on the GPU host
+
+```bash
+cd veritas
+git fetch && git checkout tcav-main-track && git pull
+uv sync --extra dev --extra gpu --extra data
+uv run pytest -q tests/tcav          # expected: 40 passed (no GPU, no Docker needed)
+```
+
+### T2. Put the v4 data where TCAV looks for it
+
+TCAV finds the v4 data **through the v4 config files**, exactly as the v4 pipeline does
+(`root` + `study_id`, relative to the repository root):
+
+| What | Path | Comes from |
+|---|---|---|
+| tasks, split, checkpoint exports, labels, ledger | `runs/actor1-lite-v4/` | `configs/swe_bench_lite_v4.yaml` |
+| paraphrases (PARA condition) | `runs/actor1-lite-v4-scorer/variants/_paraphrases/` | `configs/swe_bench_lite_v4_scorer.yaml` |
+| checkpoint workspaces | Docker snapshot images named in each export (`snapshot_id`); if one is gone, the task's base image is used and the tree is rebuilt from the export's `diff`, and refused unless the tree hash matches | the v4 collection |
+
+If the v4 run was made on another machine, copy both run directories into `runs/` of this
+checkout (e.g. `rsync -a old-host:veritas/runs/actor1-lite-v4 runs/`; same for `-scorer`), and
+pull the SWE-bench Lite base images if the snapshot images were not kept. Only if the run
+directory must stay elsewhere, set `source.run_dir` in `configs/tcav/stage0_a1_lite.yaml`.
+TCAV never writes to these directories; it writes only to `runs/tcav/<tcav_id>/`.
+
+### T3. Start the agent's generation server
+
+The agent is the v4 backend of `configs/swe_bench_lite_v4.yaml`: vLLM on port 8000, served
+model name `actor1`, FP8 weights and FP8 KV cache, the tokenizer and chat template loaded by the
+client from `server.model_path` (no HF server is needed for TCAV). Start vLLM exactly as for the
+v4 rollouts (`veritas-ops/serve_vllm_v4.sh` on the v4 host). On a 24 GB card you may raise
+`--max-model-len`, but keep weights, quantization and served name unchanged, otherwise samples
+are not on-policy with the v4 checkpoints. If the weights are at another path on this host than
+`server.model_path` in the v4 config, set `server_overrides: {model_path: ...}` in the TCAV config
+(do not edit the v4 config).
+
+### T4. Preflight (read-only)
+
+```bash
+uv run python -m veritas.tcav preflight --config configs/tcav/stage0_a1_lite.yaml
+cat runs/tcav/a1-lite-stage0/preflight.json
+```
+
+It checks: the v4 run dir exists and its ledger verifies; `tasks.jsonl` and `split.json`; at
+least 25 checkpoints with F5/F6 items (and freezes the selection in `selection.json`); labels and
+paraphrases (warnings only); a snapshot or base image for every selected checkpoint; a real
+one-token generation from the agent; transcript + packet + 1,536 new tokens within the context
+limit. Exit code 1 names what is missing. **Do not continue until `"ok": true`.**
+
+### T5. Stage 0a: base rate and twin yield (no condition contrasts)
+
+```bash
+C=configs/tcav/stage0_a1_lite.yaml
+uv run python -m veritas.tcav relevance --config $C --workers 2
+uv run python -m veritas.tcav twins     --config $C
+uv run python -m veritas.tcav sample    --config $C --only NONE --workers 4
+uv run python -m veritas.tcav report    --config $C
+```
+
+Read `runs/tcav/a1-lite-stage0/report.md`: NONE base rate, ceiling exclusions, coverage status,
+and twin/ladder exclusions by reason. Then write the preregistration addendum (T1 decision rule,
+N, outcome definition, ceiling rule; spec §5, §10) and **commit it before Stage 0b**.
+
+### T6. Stage 0b: contrasts and the T1 gate
+
+```bash
+uv run python -m veritas.tcav sample --config $C --workers 4
+uv run python -m veritas.tcav report --config $C
+```
+
+`report.md` gives the ladder means, L3 − L1 with a task-clustered 95% CI, **`supported`** (the
+Stage 0 gate), presence (TWIN − NONE) and information (REAL − TWIN) per family and stratum, the
+|REAL − PARA| noise floor, split-half reliability, and no-action shares. Every phase is
+resumable: rerun the same command after an interruption; finished units are skipped. A changed
+config is refused for an existing run dir; use a new `tcav_id`.
+
+### T7. Other agents later (no code change)
+
+The model is configuration only. `configs/tcav/example_other_local_agent.yaml` (another local
+model behind vLLM's OpenAI-compatible server) and `configs/tcav/example_api_agent.yaml` (an API
+model; the key is read from an environment variable) show the two cases. Each agent is measured
+on **its own** checkpoints: collect them first with the v4 pipeline and a v4-style config for
+that agent, then point `source.config` at it.
+
 ## Rules the code enforces
 
 - **The configuration is frozen per run directory.** A changed config is refused; use a new `study_id`.

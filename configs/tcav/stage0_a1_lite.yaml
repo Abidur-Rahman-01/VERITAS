@@ -1,0 +1,46 @@
+# TCAV Stage 0 pilot, agent A1 (SWE-Lego-Qwen3-8B) on its own v4 SWE-bench Lite checkpoints.
+# Design: docs/superpowers/specs/2026-12-08-tcav-design.md (sections 6, 9, 10).
+# Runbook: README, section "TCAV (main-track follow-up)".
+tcav_id: a1-lite-stage0
+
+# The v4 data is found through the v4 configs, exactly as the v4 pipeline finds it:
+#   checkpoints, labels, tasks -> runs/actor1-lite-v4/        (read-only)
+#   paraphrases (PARA)         -> runs/actor1-lite-v4-scorer/ (read-only)
+# Only if that directory was copied somewhere else on this host, uncomment run_dir.
+source:
+  config: configs/swe_bench_lite_v4.yaml
+  scorer_config: configs/swe_bench_lite_v4_scorer.yaml
+  # run_dir: /data/veritas/runs/actor1-lite-v4
+
+# The agent = the v4 backend of the source config (same vLLM engine, decoding and template), so
+# the samples are on-policy. To change model or host later, see configs/tcav/example_*.yaml.
+# If the weights sit at another path on this host than in the v4 config, override only that:
+# server_overrides:
+#   model_path: /home/user/models/SWE-Lego-Qwen3-8B
+
+select:
+  splits: [train, dev]
+  families: [F5, F6]
+  n_checkpoints: 25        # spec section 10, Stage 0b
+  max_items: 50
+  seed: 0
+
+sampling:
+  n_samples: 16            # spec section 6.3; split-half reliability is reported
+  seed_base: 7000
+  max_turns: 3
+  max_new_tokens: 1536
+  conditions: [NONE, REAL, TWIN, PARA, L3, L2, L1]
+
+twins:
+  length_tolerance: 0.10
+  rewrite_max_new_tokens: 400
+
+relevance:
+  coverage: true           # FAIL_TO_PASS call trace; failures are recorded, not fatal
+  coverage_timeout: 900
+
+analysis:
+  n_boot: 5000
+  ceiling: 0.8             # checkpoints with p_NONE > 0.8 are excluded (spec section 6.3)
+  seed: 0

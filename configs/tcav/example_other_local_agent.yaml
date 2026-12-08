@@ -1,0 +1,19 @@
+# EXAMPLE (not part of the preregistered runs): another LOCAL model served by vLLM's
+# OpenAI-compatible server. No code change is needed, only this file.
+#
+# On-policy rule (spec section 7): an agent is measured on ITS OWN checkpoints. First collect
+# them with the v4 pipeline and a v4-style config for that agent (new study_id), then point
+# source.config at that config. Pointing a different model at A1's checkpoints is off-policy
+# and only valid as an explicitly labelled cross-agent probe.
+tcav_id: a2-qwen25coder14b-lite-stage0
+source:
+  config: configs/swe_bench_lite_v4_actor2.yaml   # its run dir must hold A2's OWN collected checkpoints
+backend:
+  kind: openai                 # any OpenAI-compatible endpoint (vLLM serve, or an API)
+  base_url: http://127.0.0.1:8000
+  model: qwen2.5-coder-14b     # the name vLLM was started with (--served-model-name)
+  temperature: 0.7
+  top_p: 0.8
+  max_new_tokens: 2048
+  request_timeout_seconds: 900
+token_counter: backend         # vLLM's /tokenize
