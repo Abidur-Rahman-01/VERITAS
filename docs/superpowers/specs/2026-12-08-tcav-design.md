@@ -47,7 +47,8 @@ paper stays as it is.
 - A new likelihood-based score. TCAV measures behaviour; AEV_LL is used only as a baseline.
 - New agent implementations, new evidence producers or a new harness. Additional models run inside
   the v4 OpenHands harness (§7).
-- Frontier API models: no API budget (stated as a limitation, see §12).
+- Frontier API models **for now**: no API budget. They must stay a configuration change away
+  (§7.1), not a code change.
 - Changing anything that produced the workshop paper's numbers.
 
 **Anti-goals (failure even if everything runs)**
@@ -235,6 +236,21 @@ approved, the agent is replaced by the 14B fallback.
 | Qwen3-Coder-30B-A3B | Qwen3 MoE, coder | Larger scale; the audit's preregistered A2 that did not fit 16 GB | 4-bit; **to verify** context length |
 | Fallback | Qwen2.5-Coder-14B | If one of the above does not fit at a usable context | 4-bit, as in the audit |
 
+### 7.1 Swapping in other models later (decided)
+
+TCAV talks to models only through the existing `Backend` protocol (`generate`, `count_tokens`,
+`info`). Next-action sampling needs no log-probabilities, so any model behind an OpenAI-compatible
+endpoint works. `BackendConfig` already has `kind: openai`, `base_url`, `model` and `api_key_env`.
+Adding a frontier agent later is therefore one new YAML in `configs/tcav/` and no code change. Two
+rules keep this true:
+
+- no TCAV module imports `HTTPBackend`, `HFModel` or vLLM-specific code; the backend is built from
+  the config by the existing factory;
+- every model-dependent setting (decoding, stop strings, context length, tool-call profile) is read
+  from the config, never hard-coded.
+
+A test builds TCAV phases against `FakeBackend` only, which enforces the first rule.
+
 Benchmarks:
 
 - **SWE-bench Lite**, the existing tasks and gold validation;
@@ -258,7 +274,16 @@ SWE-smith is optional and stays out of scope unless Stage 1 finishes early.
 
 ## 9. Architecture
 
-### 9.0 Preflight (decided)
+### 9.0 Where the v4 data is found (decided)
+
+TCAV never takes a free-form path to v4 data. A TCAV config names the **v4 config file**
+(`source.config: configs/swe_bench_lite_v4.yaml`), and the v4 run directory is resolved exactly as
+the v4 pipeline resolves it (`load_config(...).run_dir`, i.e. `runs/<study_id>` relative to the
+repository root, git-ignored). TCAV writes only to its own run directory, `runs/tcav/<tcav_id>/`,
+and opens v4 files read-only. An optional `source.run_dir` override exists for a host where the
+v4 run was copied elsewhere; preflight records which path was used.
+
+### 9.0.1 Preflight (decided)
 
 Where the v4 artefacts live is not known from this machine: the v4 configs describe a 16 GB GPU,
 the current host has 24 GB. The first command on the GPU host is
@@ -364,7 +389,35 @@ Preregistration addendum before Stage 0 (T1, gate, N, outcome definition) and be
 | "No frontier models." | **Not answered** by this design: no API budget. Stated as a limitation; the 8B → 30B scale trend is reported instead. |
 | "Each piece exists." | Novelty claimed only for the combination and the question; related work positions it against counterfactual prompting, resampling and hint studies |
 
-## 13. Threats and limits
+## 13. Novelty position (checked 2026-12-08)
+
+Searches: 7 Consensus searches (about 80 papers) and 3 extended web searches. "Not found" means not
+found in these searches, not proven absent. Closest prior work:
+
+| Work | What it does | Difference from TCAV |
+|---|---|---|
+| *The Idea Gap* (arXiv 2612.08999) | Same-length placebo to separate content from presence of guidance for agents in games | Cross-content placebo, not a same-task twin; games, not coding; no per-item value |
+| *Plans Don't Persist* (arXiv 2606.22953) | Frames presence vs content for plans in context management; controls planned, not run | Not run; no execution-verified twins |
+| *XYEval* (arXiv 2609.23939) | Injects misleading suggestions into SWE-bench problem statements | Misleading task text and success outcome, not per-item tool feedback with a twin contrast |
+| *Hints Help But Do They Teach?* | Unrelated hints rescue code-generation failures; shared activation direction | Single-turn code generation; unrelated (not matched) hints |
+| *BSG-VA* | Attention-matched reminder control for bug-contrast feedback in repair agents | One feedback type; arm-level, not per-item |
+| *Do LMs Prefer Better Demonstrations…* | Likelihood-based selection follows surface tokens; content-free calibration insufficient | In-context demonstrations, not agent evidence |
+| SHERLOC, Loc2Repair | Mask or inject file-level localization and measure repair | Masking or correct hints, not matched wrong-location twins |
+| ContextPilot, AdaCoM, ContextCurator | RL context management for agents | Train on task reward, no presence/information check |
+
+**Defensible claim.** First per-item decomposition of evidence effects in coding agents into
+presence and information, using **same-task, execution-verified twins** and next-action resampling,
+with a gold-hint positive control; and the first test of whether a widely used context-utility
+training label (AEV_LL) tracks presence rather than information (T4). T4 is unique to this
+programme because it builds on the audit.
+
+**Not claimed:** placebo or counterfactual controls as such, resampling, or RL context selection.
+
+**Required before submission:** read the full texts of *The Idea Gap*, *Plans Don't Persist*,
+*XYEval*, *Hints Help But Do They Teach?* and *Compared to What?*; repeat the search within two weeks
+of submission, since the area moves monthly.
+
+## 14. Threats and limits
 
 - 4-bit quantization of the larger agents may change their behaviour; reported per agent.
 - Twin yield for observed families may be low (§6.2); Stage 0 measures it.
@@ -373,7 +426,7 @@ Preregistration addendum before Stage 0 (T1, gate, N, outcome definition) and be
 - Most v4 checkpoints are early in the trajectory; Stage 1 adds later checkpoints for the new
   agents by allowing more checkpoints per rollout.
 
-## 14. Left to the builder
+## 15. Left to the builder
 
 Exact module internals and function signatures; how coverage is collected in the sandbox (pytest
 plugin or `sys.settrace`); the YAML schema details; file naming inside the run directory; how the
