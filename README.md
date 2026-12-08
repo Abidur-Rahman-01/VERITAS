@@ -631,42 +631,154 @@ acceptance check; end-to-end rollouts against the baselines (T7); one report. **
 implemented:** the mixed-effects robustness model (statsmodels is not a dependency; the
 task-clustered bootstrap is the primary analysis).
 
+### T0. What TCAV needs (checklist)
+
+| Need | What exactly | Where it comes from | Step |
+|---|---|---|---|
+| Machine | 1 NVIDIA GPU with 24 GB, 64 GB RAM, ≥ 400 GB free disk, Ubuntu (or WSL2), Docker without sudo | — | §1–§2 of this README |
+| Code | branch `tcav-main-track` | GitHub | T1 |
+| Agent model (A1) | `Lego-X/SWE-Lego-Qwen3-8B` at revision `00f37992485b78e9579a2674161d512781aee21e` (16 GB) | Hugging Face | T2 |
+| Generation server | vLLM (separate virtual environment), FP8 weights + FP8 KV cache, served name `actor1`, port 8000 | PyPI | T3 |
+| Feature server (GATE arm of step T10 only) | `veritas serve` (HF, NF4), port 8765 | this repository | T10 |
+| Benchmark | SWE-bench Lite, `SWE-bench/SWE-bench_Lite` at revision `b0dde1093fe417d83b7184254edf8199c1f0dff5`, split `test` (300 tasks) | Hugging Face | T2b (only when the v4 run is rebuilt) |
+| Task environments | one Docker image per task, `swebench/sweb.eval.x86_64.<id>:latest` | Docker Hub | T2 |
+| v4 run data | `runs/actor1-lite-v4/` (tasks, split, checkpoint exports, labels, validation branches, trained gate) and `runs/actor1-lite-v4-scorer/` (paraphrases) | the v4 host (copy) or a rebuild (T2b) | T2 |
+
+No API key and no frontier model are needed. Other agents are a config change (T11).
+
 ### T1. Get the code on the GPU host
 
 ```bash
+git clone https://github.com/Abidur-Rahman-01/VERITAS.git veritas   # skip if already cloned
 cd veritas
 git fetch && git checkout tcav-main-track && git pull
 uv sync --extra dev --extra gpu --extra data
+uv run python -c "import torch; print(torch.cuda.is_available())"    # must print True
 uv run pytest -q tests/tcav          # expected: 46 passed (no GPU, no Docker needed)
 ```
 
-### T2. Put the v4 data where TCAV looks for it
+If `cuda.is_available()` is `False`, install the torch build matching the driver (§3).
 
-TCAV finds the v4 data **through the v4 config files**, exactly as the v4 pipeline does
-(`root` + `study_id`, relative to the repository root):
+### T2. Download the model, the task images and the v4 data
 
-| What | Path | Comes from |
+**Model** (the path is the one the v4 configs name; keep it, so no config changes):
+
+```bash
+sudo mkdir -p /home/user/models && sudo chown "$USER" /home/user/models
+uv run hf download Lego-X/SWE-Lego-Qwen3-8B --revision 00f37992485b78e9579a2674161d512781aee21e \
+    --local-dir /home/user/models/SWE-Lego-Qwen3-8B
+```
+
+If you put the weights elsewhere, add `server_overrides: {model_path: /your/path}` to every
+TCAV config you run (never edit the v4 configs). The client renders prompts and counts tokens
+with this local tokenizer and `configs/templates/qwen3_plain.jinja`.
+
+**v4 run data.** TCAV reads the v4 data **through the v4 config files** (`root` + `study_id`,
+relative to the repository root); it never writes there, only to `runs/tcav/<tcav_id>/`.
+
+| What | Path | Config |
 |---|---|---|
-| tasks, split, checkpoint exports, labels, ledger | `runs/actor1-lite-v4/` | `configs/swe_bench_lite_v4.yaml` |
+| tasks, split, checkpoint exports, labels, ledger, `validate_plan.json`, `validate.jsonl`, `train/` | `runs/actor1-lite-v4/` | `configs/swe_bench_lite_v4.yaml` |
 | paraphrases (PARA condition) | `runs/actor1-lite-v4-scorer/variants/_paraphrases/` | `configs/swe_bench_lite_v4_scorer.yaml` |
-| checkpoint workspaces | Docker snapshot images named in each export (`snapshot_id`); if one is gone, the task's base image is used and the tree is rebuilt from the export's `diff`, and refused unless the tree hash matches | the v4 collection |
 
-If the v4 run was made on another machine, copy both run directories into `runs/` of this
-checkout (e.g. `rsync -a old-host:veritas/runs/actor1-lite-v4 runs/`; same for `-scorer`), and
-pull the SWE-bench Lite base images if the snapshot images were not kept. Only if the run
-directory must stay elsewhere, set `source.run_dir` in `configs/tcav/stage0_a1_lite.yaml`.
-TCAV never writes to these directories; it writes only to `runs/tcav/<tcav_id>/`.
+If the v4 run was made on another machine, copy both directories (run directories are not in
+git):
 
-### T3. Start the agent's generation server
+```bash
+mkdir -p runs
+rsync -a OLD_HOST:veritas/runs/actor1-lite-v4        runs/
+rsync -a OLD_HOST:veritas/runs/actor1-lite-v4-scorer runs/
+uv run veritas status --config configs/swe_bench_lite_v4.yaml     # "ledger": "verified"
+```
 
-The agent is the v4 backend of `configs/swe_bench_lite_v4.yaml`: vLLM on port 8000, served
-model name `actor1`, FP8 weights and FP8 KV cache, the tokenizer and chat template loaded by the
-client from `server.model_path` (no HF server is needed for TCAV). Start vLLM exactly as for the
-v4 rollouts (`veritas-ops/serve_vllm_v4.sh` on the v4 host). On a 24 GB card you may raise
-`--max-model-len`, but keep weights, quantization and served name unchanged, otherwise samples
-are not on-policy with the v4 checkpoints. If the weights are at another path on this host than
-`server.model_path` in the v4 config, set `server_overrides: {model_path: ...}` in the TCAV config
-(do not edit the v4 config).
+Only if the directory must stay elsewhere, set `source.run_dir` in the TCAV config. If the v4
+run no longer exists anywhere, rebuild it (T2b).
+
+**Task images.** Every checkpoint export names a Docker snapshot image (`snapshot_id`) with
+the agent's workspace. Snapshots exist only on the host that ran v4 (`docker save` / `docker
+load` can move them). Where a snapshot is missing, TCAV starts the task's base image, applies the
+export's `diff` and refuses the checkpoint unless the tree hash matches. So pull the base images
+in any case:
+
+```bash
+uv run python -c "import json; print('\n'.join(sorted({json.loads(l)['image'] for l in open('runs/actor1-lite-v4/tasks.jsonl')})))" > images_lite.txt
+wc -l images_lite.txt
+xargs -n1 -P4 docker pull < images_lite.txt     # re-run until every pull succeeds (~0.3 TB)
+```
+
+### T2b. Only if the v4 run is gone: rebuild it
+
+This repeats the v4 study (days of GPU time) and gives **new** checkpoints, so TCAV results
+then refer to the rebuilt run, not to the run in the workshop paper. Start vLLM first (T3),
+and the feature server where noted.
+
+```bash
+V4=configs/swe_bench_lite_v4.yaml
+uv run veritas fetch-data    --config $V4          # SWE-bench Lite @ b0dde10…, data/raw/swe_bench_lite.jsonl
+uv run veritas prepare       --config $V4
+# pull the images listed in runs/actor1-lite-v4/tasks.jsonl (T2), then:
+uv run veritas validate-gold --config $V4 --workers 3
+uv run veritas screen        --config $V4           # no screening seeds in v4: passes all tasks through
+uv run veritas split         --config $V4
+uv run veritas collect       --config $V4 --workers 3
+uv run veritas label         --config $V4 --workers 3
+uv run veritas variant       --config configs/swe_bench_lite_v4_scorer.yaml \
+                             --source runs/actor1-lite-v4 --variant paraphrase --workers 3
+uv run veritas validate      --config $V4 --workers 3    # the 240 branches TCAV's T5 check uses
+# stop vLLM, start the feature server (uv run veritas serve --config $V4), then:
+uv run veritas features      --config $V4
+uv run veritas train         --config $V4               # the frozen GATE used by step T10
+```
+
+Every command resumes when run again. Check each summary for `"failed": 0` before the next one.
+
+### T3. Start the agent's generation server (vLLM)
+
+vLLM lives in its own virtual environment (its torch pin must not change the project's):
+
+```bash
+uv venv ~/vllm-env && source ~/vllm-env/bin/activate
+uv pip install vllm          # v4 used vLLM 0.32 (docs/STUDY_3DAY.md §16); same major version recommended
+deactivate
+```
+
+SWE-Lego's `config.json` stores `max_position_embeddings` as a float, which vLLM rejects. Make a
+vLLM view of the model with integer fields; the weights are symlinks, nothing is copied:
+
+```bash
+uv run python - <<'EOF'
+import json, os, pathlib
+src = pathlib.Path("/home/user/models/SWE-Lego-Qwen3-8B")
+dst = pathlib.Path("/home/user/models/SWE-Lego-Qwen3-8B-vllm"); dst.mkdir(exist_ok=True)
+for f in src.iterdir():
+    if f.name != "config.json" and not (dst / f.name).exists():
+        os.symlink(f, dst / f.name)
+cfg = json.loads((src / "config.json").read_text())
+cfg = {k: int(v) if isinstance(v, float) and v.is_integer() and k.endswith(("_embeddings", "_size", "_layers", "_heads")) else v
+       for k, v in cfg.items()}
+(dst / "config.json").write_text(json.dumps(cfg, indent=2))
+print("ok", dst)
+EOF
+```
+
+Start it in its own terminal (or `tmux new -s vllm`) and leave it running:
+
+```bash
+source ~/vllm-env/bin/activate
+vllm serve /home/user/models/SWE-Lego-Qwen3-8B-vllm \
+    --served-model-name actor1 --host 127.0.0.1 --port 8000 \
+    --quantization fp8 --kv-cache-dtype fp8 --enable-prefix-caching \
+    --max-model-len 49152 --gpu-memory-utilization 0.90 --seed 0
+# wait for "Application startup complete", then from the repo, in another terminal:
+curl -s http://127.0.0.1:8000/v1/models     # lists "actor1"
+```
+
+- Keep weights, FP8, the served name and `--max-model-len 49152` unchanged: those are the v4
+  settings, so samples stay on-policy with the v4 checkpoints, and TCAV checks every prompt
+  against the 49,152-token limit of the v4 config.
+- If kernel compilation fails (no C/C++ compiler on the host), add
+  `VLLM_ATTENTION_BACKEND=TRITON_ATTN` in front of `vllm serve`, as on the v4 host.
+- TCAV needs only this server. The HF feature server is needed only for the GATE arm (T10).
 
 ### T4. Preflight (read-only)
 
@@ -770,10 +882,19 @@ features do not see the information in the items.
 
 ### T10. T7 end-to-end rollouts on held-out tasks
 
-For the GATE arm, the HF feature server (`uv run veritas serve --config configs/swe_bench_lite_v4.yaml`)
-must run next to vLLM (hidden-state features) and the v4 artefacts in `runs/actor1-lite-v4/train/`
-must exist; otherwise remove GATE from `evaluate.arms` (a new `tcav_id` is then needed, as the
-config changes).
+The GATE arm (the v4 AEV_LL gate) reads hidden-state features at every checkpoint, so the HF
+feature server must run **next to** vLLM, and `runs/actor1-lite-v4/train/` must exist. On one
+24 GB GPU, restart vLLM with `--gpu-memory-utilization 0.55` (FP8 weights ≈ 9 GB + KV cache),
+then start the feature server in a third terminal:
+
+```bash
+uv run veritas serve --config configs/swe_bench_lite_v4.yaml     # port 8765, NF4
+curl -s http://127.0.0.1:8765/info                                # answers when ready
+```
+
+If the feature server runs out of memory, remove `GATE` from `evaluate.arms` in
+`configs/tcav/stage1_a1_lite.yaml` **before** the first `evaluate` run (once a run directory
+exists, a changed config needs a new `tcav_id`), and report T7 without the gate.
 
 ```bash
 uv run python -m veritas.tcav evaluate --config $S --workers 2
