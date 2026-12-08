@@ -10,16 +10,22 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 from ..backend import Backend
+from ..evidence import EvidenceItem
+from ..policies import canonical_order
+from ..producers import ProducerContext, Producers
 from ..util import atomic_write_json, read_json, sha256_json, sha256_text, stable_unit_interval
 from .actions import normalize_path
 from .conditions import condition_messages
 from .config import LADDER_CONDITIONS, TcavConfig
 from .ladder import ladder_cards
+from .observed import OBSERVED, build_observed_twin, find_irrelevant_failures
 from .relevance import compute_relevance, python_functions
 from .sample import sample_next_action, sample_seed
 from .sandbox import open_checkpoint
 from .store import Source, Store
-from .twins import build_twin
+from .twins import TwinResult, build_twin
+
+MODEL_OPINION = ("F5", "F6", "F7")
 
 
 def select_units(cfg: TcavConfig, source: Source, store: Store) -> dict:
@@ -28,6 +34,8 @@ def select_units(cfg: TcavConfig, source: Source, store: Store) -> dict:
     path = store.dir / "selection.json"
     if path.exists():
         return read_json(path)
+    if cfg.select.mode == "validation":
+        return _select_validation(cfg, source, path)
     families = set(cfg.select.families)
     candidates = []
     for key in source.checkpoint_keys(cfg.select.splits):
@@ -41,6 +49,19 @@ def select_units(cfg: TcavConfig, source: Source, store: Store) -> dict:
     selection = {"source_run_dir": str(source.run_dir), "resolved_from": source.resolved_from,
                  "n_candidates": len(candidates), "checkpoints": [k for k, _ in chosen],
                  "items": items}
+    atomic_write_json(path, selection)
+    return selection
+
+
+def _select_validation(cfg: TcavConfig, source: Source, path) -> dict:
+    """The v4 RQ2 validation checkpoints: TOP and BOTTOM items (by AEV_LL) plus the ALL set."""
+    plan = source.validation_plan()
+    items = [{"key": c["key"], "evidence_id": c[arm.lower()]["evidence_id"],
+              "family": c[arm.lower()]["family"], "arm": arm}
+             for c in plan for arm in ("TOP", "BOTTOM")]
+    selection = {"source_run_dir": str(source.run_dir), "resolved_from": source.resolved_from,
+                 "mode": "validation", "n_candidates": len(plan),
+                 "checkpoints": [c["key"] for c in plan], "items": items}
     atomic_write_json(path, selection)
     return selection
 
@@ -62,6 +83,23 @@ def _for_each(store: Store, phase: str, keys: list[str], work: Callable[[str], d
             failed += status == "failed"
             skipped += status == "skipped"
     summary = {"phase": phase, "done": done, "skipped": skipped, "failed": failed}
+    store.ledger.append("phase", **summary)
+    return summary
+
+
+def run_jobs(store: Store, phase: str, jobs: list, work: Callable, workers: int = 1) -> dict:
+    """Run ``work(job) -> bool`` (True = done, False = already done) for long rollout jobs:
+    an exception is logged as a unit error and counted, and the phase continues."""
+    def run(job):
+        try:
+            return "done" if work(job) else "skipped"
+        except Exception as exc:  # noqa: BLE001 - logged per unit; a rerun retries it
+            store.ledger.append("unit_error", phase=phase, unit=str(job), error=repr(exc)[:500])
+            return "failed"
+
+    with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        statuses = list(pool.map(run, jobs))
+    summary = {"phase": phase, **{k: statuses.count(k) for k in ("done", "skipped", "failed")}}
     store.ledger.append("phase", **summary)
     return summary
 
@@ -98,6 +136,8 @@ def run_twins(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
     for unit in selection["items"]:
         wanted.setdefault(unit["key"], []).append(unit["evidence_id"])
 
+    validation = selection.get("mode") == "validation"
+
     def generate(prompt: str) -> str:
         seed = int(sha256_text(prompt)[:8], 16)
         return backend.generate([{"role": "user", "content": prompt}], None, seed=seed,
@@ -130,26 +170,76 @@ def run_twins(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
             roots = [r for r in (sandbox.workdir, workspace) if r]
             ladder = ladder_cards(rel, functions_of, count_tokens, export,
                                   cfg.twins.length_tolerance)
-            items = []
             by_id = {i["evidence_id"]: i for i in export["items"]}
-            for evidence_id in wanted.get(key, []):
+            sampled = set(wanted.get(key, []))
+            # The ALL set (validation mode) needs a twin for every item of the checkpoint.
+            ids = list(by_id) if validation else wanted.get(key, [])
+            results = {}
+            for evidence_id in ids:  # model opinions first: observed twins run tests
                 real = by_id[evidence_id]
-                twin = build_twin(real, rel, roots, functions_of, generate, count_tokens,
-                                  cfg.twins.length_tolerance)
-                items.append({"evidence_id": evidence_id, "family": real["family"],
-                              "real": real, "twin": twin.twin if twin.ok else None,
-                              "twin_result": twin.to_json(), "stratum": twin.stratum,
-                              "para": source.paraphrase(real), "aev_single": aev.get(evidence_id)})
+                if real["family"] in MODEL_OPINION:
+                    results[evidence_id] = build_twin(real, rel, roots, functions_of, generate,
+                                                      count_tokens, cfg.twins.length_tolerance)
+            observed_ids = [e for e in ids if by_id[e]["family"] in OBSERVED]
+            failures = None
+            if observed_ids:
+                producers = Producers(sandbox, backend, source.study_cfg.evidence,
+                                      source.study_cfg.cost)
+                failures = find_irrelevant_failures(
+                    sandbox, producers, rel, key, cfg.observed.max_test_files,
+                    cfg.observed.max_failures, cfg.observed.trace_timeout)
+                ctx = ProducerContext(export["task_id"], task.problem_statement, key,
+                                      export["tree_hash"], export.get("environment_hash", ""),
+                                      export["diff"])
+                for evidence_id in observed_ids:
+                    results[evidence_id] = build_observed_twin(
+                        by_id[evidence_id], rel, failures, producers, ctx, count_tokens,
+                        cfg.twins.length_tolerance)
+                sandbox.restore_tree(export["tree_hash"])
         finally:
             sandbox.close()
+        arms = {u["evidence_id"]: u.get("arm", "") for u in selection["items"] if u["key"] == key}
+        items = []
+        for evidence_id in ids:
+            real, twin = by_id[evidence_id], results.get(evidence_id)
+            if twin is None:  # a family with no twin rule
+                twin = TwinResult(evidence_id, real["family"], "unknown", False,
+                                  "no_twin_rule_for_family")
+            items.append({"evidence_id": evidence_id, "family": real["family"],
+                          "arm": arms.get(evidence_id, ""), "sampled": evidence_id in sampled,
+                          "real": real, "twin": twin.twin if twin.ok else None,
+                          "twin_result": twin.to_json(), "stratum": twin.stratum,
+                          "para": source.paraphrase(real), "aev_single": aev.get(evidence_id)})
+        set_unit = None
+        if validation:
+            order = [i.evidence_id for i in canonical_order(
+                [EvidenceItem.model_validate(by_id[e]) for e in by_id])]
+            twins = {i["evidence_id"]: i["twin"] for i in items}
+            missing = [i["twin_result"]["reason"] for i in items if i["twin"] is None]
+            set_unit = {"real": [by_id[e] for e in order],
+                        "twin": None if missing else [twins[e] for e in order],
+                        "reason": missing[0] if missing else "",
+                        "aev_ll": _full_set_aev(labels)}
         cwd = normalize_path(str(export["agent_state"].get("cwd") or ""), roots, "") or ""
         unit = {"checkpoint_key": key, "task_id": export["task_id"], "roots": roots, "cwd": cwd,
                 "openhands": bool(workspace), "ladder": ladder if isinstance(ladder, dict) else None,
-                "ladder_reason": ladder if isinstance(ladder, str) else "", "items": items}
+                "ladder_reason": ladder if isinstance(ladder, str) else "", "items": items,
+                "set": set_unit,
+                "observed_search": None if failures is None else {
+                    "candidates": len(failures.candidates), "verified": failures.failing,
+                    "reason": failures.reason}}
         atomic_write_json(out, unit)
         return unit
 
     return _for_each(store, "twins", selection["checkpoints"], work, workers)
+
+
+def _full_set_aev(labels: dict) -> float | None:
+    families = labels.get("families") or []
+    for row in labels.get("rows", []):
+        if row.get("kind") == "family_subset" and list(row.get("key") or []) == list(families):
+            return row.get("aev_ll")
+    return None
 
 
 def sample_jobs(cfg: TcavConfig, unit: dict, only: set[str] | None) -> list[tuple[str, str, list[dict]]]:
@@ -164,12 +254,17 @@ def sample_jobs(cfg: TcavConfig, unit: dict, only: set[str] | None) -> list[tupl
             if level in wanted:
                 jobs.append((f"{key}/{level}.json", level, [unit["ladder"][level]]))
     for item in unit["items"]:
-        if item["twin"] is None:  # no verified twin: the unit is excluded, so not sampled
-            continue
+        if item["twin"] is None or not item.get("sampled", True):
+            continue  # no verified twin: the unit is excluded, so not sampled
         for condition, payload in (("REAL", item["real"]), ("TWIN", item["twin"]),
                                    ("PARA", item["para"])):
             if condition in wanted and payload is not None:
                 jobs.append((f"{key}/{item['evidence_id']}/{condition}.json", condition, [payload]))
+    unit_set = unit.get("set")
+    if unit_set and unit_set["twin"] is not None:  # TWIN-ALL: every item twinned at once
+        for condition, payload in (("REAL", unit_set["real"]), ("TWIN", unit_set["twin"])):
+            if condition in wanted:
+                jobs.append((f"{key}/ALL/{condition}.json", condition, payload))
     return jobs
 
 
@@ -197,7 +292,9 @@ def run_sample(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
         messages, included = condition_messages(export, items, token_cap, count_tokens)
         record = {"checkpoint_key": key, "condition": condition, "included": included,
                   "packet_sha256": sha256_text(messages[-1]["content"]), "model": model}
-        if items and len(included) != len(items):
+        # A single item that does not fit the cap cannot be measured; a set (ALL) is rendered
+        # like the v4 ALL arm: items over the cap are left out, and the record says which.
+        if len(items) == 1 and not included:
             record["skipped"] = "over_packet_cap"
         else:
             openhands = bool(export["agent_state"].get("workspace"))

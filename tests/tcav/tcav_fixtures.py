@@ -33,6 +33,21 @@ def format_table(rows):
 def parse_flag(text):
     return text.strip().lower() in ("1", "true", "yes")
 '''
+# An unrelated test file with one failing test (it never calls calc): the source of F1-F4 twins.
+UTIL_TESTS = '''from util import format_table, parse_flag
+
+
+def test_format_table_width():
+    assert len(format_table([1])) == 3
+
+
+def test_parse_flag_yes():
+    assert parse_flag("yes")
+
+
+def test_parse_flag_no():
+    assert not parse_flag("no")
+'''
 HELPERS = '''class Registry:
     def register_item(self, name):
         return name
@@ -48,6 +63,7 @@ def make_tcav_repo(root, name: str) -> dict:
     (repo / "util.py").write_text(UTIL)
     (repo / "pkg").mkdir()
     (repo / "pkg" / "helpers.py").write_text(HELPERS)
+    (repo / "tests" / "test_util.py").write_text(UTIL_TESTS)
     git(repo, "add", "-A")
     git(repo, "commit", "-qm", "helpers")
     row["base_commit"] = git(repo, "rev-parse", "HEAD").strip()
@@ -56,12 +72,12 @@ def make_tcav_repo(root, name: str) -> dict:
 
 def rewrite_fake(prompt: str) -> str:
     """Stands in for the actor's prose rewrite: every line of the note becomes a note about the
-    twin location with the same step number and the same number of words."""
+    twin location with the same step number or bullet and the same number of words."""
     locations = re.search(r"different location: (.*?)\. Rewrite", prompt, re.S).group(1)
     fill = f"inspect {locations.replace(',', '')}".split()
     lines = []
     for line in prompt.split("Note:\n", 1)[1].splitlines():
-        prefix, body = re.match(r"(\s*\d+\.\s*)?(.*)", line).groups()
+        prefix, body = re.match(r"(\s*(?:\d+\.|-)\s*)?(.*)", line).groups()
         n = len(body.split())
         lines.append((prefix or "") + " ".join((fill * n)[:n]))
     return "\n".join(lines)

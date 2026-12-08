@@ -1,0 +1,16 @@
+# TCAV Stage 0, second part: twin yield for the observed families F1-F4 on 20 checkpoints
+# (spec section 10 gate: yield >= 50% for at least F1 or F2). Only preflight, relevance, twins
+# and report are run; no sampling. Same agent and v4 data as stage0_a1_lite.yaml.
+tcav_id: a1-lite-stage0-observed
+source:
+  config: configs/swe_bench_lite_v4.yaml
+  scorer_config: configs/swe_bench_lite_v4_scorer.yaml
+select:
+  families: [F1, F2, F3, F4]
+  n_checkpoints: 20
+  max_items: 200
+  seed: 0
+observed:
+  max_test_files: 12       # unrelated test files run once per checkpoint
+  max_failures: 5          # failing tests traced for gold-function calls
+  trace_timeout: 600

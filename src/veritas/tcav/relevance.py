@@ -136,28 +136,52 @@ def gold_functions(source: str, ranges: list[tuple[int, int]]) -> list[str]:
     return out
 
 
-def _coverage(sandbox: Sandbox, task: Task, timeout: int) -> tuple[str, dict[str, list[str]]]:
-    ids = list(task.fail_to_pass)
-    if not ids:
-        return "failed: no FAIL_TO_PASS tests", {}
-    if all("::" in t or t.endswith(".py") for t in ids):
-        mode, args = "pytest", ids
-    elif all(_DJANGO_ID.match(t) for t in ids):
-        mode = "django"
-        args = [f"{m.group(2)}.{m.group(1)}" for m in map(_DJANGO_ID.match, ids)]
-    else:
+def test_mode(ids: list[str]) -> tuple[str, list[str]] | None:
+    """('pytest' | 'django', runner arguments) for these test ids, or None if unsupported."""
+    if ids and all("::" in t or t.endswith(".py") for t in ids):
+        return "pytest", list(ids)
+    if ids and all(_DJANGO_ID.match(t) for t in ids):
+        return "django", [f"{m.group(2)}.{m.group(1)}" for m in map(_DJANGO_ID.match, ids)]
+    return None
+
+
+def trace_tests(sandbox: Sandbox, ids: list[str], timeout: int) -> tuple[str, dict[str, list[str]]]:
+    """Run tests under a call-level trace. Returns (status, {non-test file: [function names]}).
+    Leaves the trace files out of the tree (callers restore the tree if tests write files)."""
+    mode = test_mode(ids)
+    if mode is None:
         return "failed: unsupported test id format", {}
-    applied = sandbox.apply_patch(task.test_patch, "tcav_tests")
-    if applied.exit_code != 0:
-        return "failed: test patch does not apply", {}
     sandbox.write_file(".tcav_cov.py", COVERAGE_SCRIPT)
-    result = sandbox.exec("python .tcav_cov.py " + " ".join(shlex.quote(a) for a in [mode, *args]),
+    result = sandbox.exec("python .tcav_cov.py " + " ".join(shlex.quote(a) for a in
+                                                            [mode[0], *mode[1]]),
                           timeout=timeout)
     raw = sandbox.read_file(".tcav_coverage.json")
+    sandbox.exec("rm -f .tcav_cov.py .tcav_coverage.json")
     if raw is None:
         return f"failed: trace produced no output (exit {result.exit_code})", {}
     hits = json.loads(raw)["hits"]
     return "ok", {f: names for f, names in hits.items() if not is_test_path(f)}
+
+
+def _coverage(sandbox: Sandbox, task: Task, timeout: int) -> tuple[str, dict[str, list[str]]]:
+    ids = list(task.fail_to_pass)
+    if not ids:
+        return "failed: no FAIL_TO_PASS tests", {}
+    if test_mode(ids) is None:
+        return "failed: unsupported test id format", {}
+    applied = sandbox.apply_patch(task.test_patch, "tcav_tests")
+    if applied.exit_code != 0:
+        return "failed: test patch does not apply", {}
+    return trace_tests(sandbox, ids, timeout)
+
+
+def touches_gold(hits: dict[str, list[str]], rel: dict) -> bool:
+    """True if a trace executed any gold function (matched by file and last name component)."""
+    for path, names in rel["functions"].items():
+        gold = {q.rsplit(".", 1)[-1] for q in names}
+        if gold & {n.rsplit(".", 1)[-1] for n in hits.get(path, [])}:
+            return True
+    return False
 
 
 def compute_relevance(sandbox: Sandbox, task: Task, coverage: bool, timeout: int) -> dict:
@@ -181,6 +205,7 @@ def compute_relevance(sandbox: Sandbox, task: Task, coverage: bool, timeout: int
         "hunks": {k: [list(r) for r in v] for k, v in hunks.items()},
         "covered_files": sorted(covered), "covered_functions": covered,
         "coverage_status": status, "repo_files": repo_files,
+        "fail_to_pass": list(task.fail_to_pass),
     }
 
 

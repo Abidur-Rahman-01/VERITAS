@@ -30,3 +30,19 @@ def test_no_module_imports_a_concrete_model_client():
 def test_sampling_modules_never_touch_the_outcome_plane():
     offenders = {name: OUTCOME_PLANE.findall(_code(PACKAGE / name)) for name in SAMPLING_MODULES}
     assert all(not found for found in offenders.values()), offenders
+
+
+def test_selector_runtime_inputs_are_runtime_legal():
+    """The selector's features are the v4 runtime-legal columns; its policy reads only the
+    harness context, never TCAV run files or the outcome plane."""
+    import inspect
+
+    from veritas.features import OUTCOME_PLANE_WORDS
+    from veritas.tcav.selector import COLUMNS, RandomSameSizeAsTcav, TcavPolicy
+
+    assert not [c for c in COLUMNS if any(w in c.lower() for w in OUTCOME_PLANE_WORDS)]
+    for cls in (TcavPolicy, RandomSameSizeAsTcav):
+        source = inspect.getsource(cls).split('"""', 2)[-1]  # code after the docstring
+        body = source.replace("def load(", "#").split("def scores", 1)[-1]
+        assert not OUTCOME_PLANE.findall(body), cls.__name__
+        assert "units" not in body and "information" not in body, cls.__name__

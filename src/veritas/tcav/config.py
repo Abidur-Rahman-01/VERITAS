@@ -36,6 +36,10 @@ class SourceConfig(Strict):
 
 
 class SelectConfig(Strict):
+    # random: checkpoints with items of `families`, in a fixed pseudo-random order (Stages 0-1).
+    # validation: the v4 RQ2 validation checkpoints (validate_plan.json) with their TOP and
+    # BOTTOM items and the ALL set, for the criterion check against the v4 branches (T5).
+    mode: Literal["random", "validation"] = "random"
     splits: list[str] = Field(default_factory=lambda: ["train", "dev"])
     families: list[str] = Field(default_factory=lambda: ["F5", "F6"])
     n_checkpoints: int = 25
@@ -55,6 +59,41 @@ class SamplingConfig(Strict):
 class TwinConfig(Strict):
     length_tolerance: float = 0.10
     rewrite_max_new_tokens: int = 400
+
+
+class ObservedConfig(Strict):
+    """F1-F4 twins: unrelated test files run per checkpoint, failing tests traced."""
+    max_test_files: int = 12
+    max_failures: int = 5
+    trace_timeout: int = 600
+
+
+class KStepConfig(Strict):
+    """Short-horizon extension (spec 6.4): k agent steps after the packet, then grading."""
+    n_per_stratum: int = 5
+    k: int = 10
+    n_samples: int = 2
+    seed_base: int = 9000
+    conditions: list[Literal["NONE", "REAL", "TWIN"]] = Field(
+        default_factory=lambda: ["NONE", "REAL", "TWIN"])
+
+
+class SelectorConfig(Strict):
+    """Stage 2 selector (spec 8): ridge surrogate on runtime-legal features, LinUCB bonus."""
+    ridge: float = 1.0
+    alpha: float = 0.0          # exploration bonus at evaluation time (0 = greedy)
+    folds: int = 5
+    min_units: int = 20
+    threshold: float | None = None  # None: chosen on training data (max mean information)
+
+
+class EvaluateConfig(Strict):
+    """T7: full rollouts on held-out tasks, selector vs baselines, same caps."""
+    splits: list[str] = Field(default_factory=lambda: ["dev"])
+    seeds: list[int] = Field(default_factory=lambda: [30, 31])
+    arms: list[Literal["TCAV", "ALL", "NONE", "RANDOM_SAME_SIZE", "GATE"]] = Field(
+        default_factory=lambda: ["TCAV", "ALL", "NONE", "RANDOM_SAME_SIZE", "GATE"])
+    max_tasks: int | None = None
 
 
 class RelevanceConfig(Strict):
@@ -85,6 +124,10 @@ class TcavConfig(Strict):
     sampling: SamplingConfig = Field(default_factory=SamplingConfig)
     twins: TwinConfig = Field(default_factory=TwinConfig)
     relevance: RelevanceConfig = Field(default_factory=RelevanceConfig)
+    observed: ObservedConfig = Field(default_factory=ObservedConfig)
+    kstep: KStepConfig = Field(default_factory=KStepConfig)
+    selector: SelectorConfig = Field(default_factory=SelectorConfig)
+    evaluate: EvaluateConfig = Field(default_factory=EvaluateConfig)
     analysis: AnalysisConfig = Field(default_factory=AnalysisConfig)
 
     @property

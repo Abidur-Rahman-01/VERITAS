@@ -60,6 +60,11 @@ def preflight(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
     if not check("tasks", (run_dir / "tasks.jsonl").exists() and (run_dir / "split.json").exists(),
                  "tasks.jsonl and split.json"):
         return finish()
+    if cfg.select.mode == "validation" and not check(
+            "validation_branches",
+            (run_dir / "validate_plan.json").exists() and (run_dir / "validate.jsonl").exists(),
+            "validate_plan.json and validate.jsonl (v4 RQ2 branches)"):
+        return finish()
     selection = select_units(cfg, source, store)
     n = len(selection["checkpoints"])
     check("checkpoints", n >= cfg.select.n_checkpoints,

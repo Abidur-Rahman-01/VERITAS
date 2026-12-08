@@ -1,4 +1,4 @@
-"""Information twins for model-opinion items (F5 localization, F6 plan).
+"""Information twins for model-opinion items (F5 localization, F6 plan, F7 criteria).
 
 A twin keeps the item's family, card format, structure and length, but every location it names
 (file, function) is replaced by an irrelevant location of the same kind from the same
@@ -32,7 +32,8 @@ REWRITE_PROMPT = (
 )
 _PY_PATH = re.compile(r"(?<![\w/.-])((?:/?[\w.-]+/)*[\w.-]+\.py)\b")
 _SYMBOL = re.compile(r"`([A-Za-z_][\w.]*)`|\b([A-Za-z_][\w.]*)\(")
-_STEP = re.compile(r"^\s*\d+\.", re.M)
+# Plan steps (F6, "1. ...") and criteria bullets (F7, "- ...") must keep their count.
+_STEP = re.compile(r"^\s*(\d+\.|- )", re.M)
 
 FunctionsOf = Callable[[str], list[tuple[str, int, int]]]
 

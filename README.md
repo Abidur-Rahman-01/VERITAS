@@ -623,10 +623,13 @@ positive control. Design: `docs/superpowers/specs/2026-12-08-tcav-design.md`. Pl
 `docs/superpowers/plans/2026-12-08-tcav-stage0.md`. The v4 code, configs and results are not
 changed; TCAV lives in `src/veritas/tcav/`, `configs/tcav/` and `tests/tcav/`.
 
-**Implemented now (Stage 0):** preflight, relevance (gold + FAIL_TO_PASS call trace), F5/F6
-twins, the ladder, next-action sampling, estimands and the report. **Not yet:** observed-family
-twins F1–F4 (their yield is part of the Stage 0 gate), the criterion check against the v4
-branches, the k-step extension and the selector.
+**Implemented:** preflight; relevance (gold + FAIL_TO_PASS call trace); twins for every
+family (F5–F7 by location substitution and actor rewrite, F1–F4 by the v4 producers run on
+failing tests that never call gold code); the ladder; next-action sampling; the k-step
+extension; the criterion check against the v4 branches (T5); the selector with its twin
+acceptance check; end-to-end rollouts against the baselines (T7); one report. **Not
+implemented:** the mixed-effects robustness model (statsmodels is not a dependency; the
+task-clustered bootstrap is the primary analysis).
 
 ### T1. Get the code on the GPU host
 
@@ -634,7 +637,7 @@ branches, the k-step extension and the selector.
 cd veritas
 git fetch && git checkout tcav-main-track && git pull
 uv sync --extra dev --extra gpu --extra data
-uv run pytest -q tests/tcav          # expected: 40 passed (no GPU, no Docker needed)
+uv run pytest -q tests/tcav          # expected: 46 passed (no GPU, no Docker needed)
 ```
 
 ### T2. Put the v4 data where TCAV looks for it
@@ -692,6 +695,20 @@ Read `runs/tcav/a1-lite-stage0/report.md`: NONE base rate, ceiling exclusions, c
 and twin/ladder exclusions by reason. Then write the preregistration addendum (T1 decision rule,
 N, outcome definition, ceiling rule; spec §5, §10) and **commit it before Stage 0b**.
 
+Then the observed-family twin yield (second Stage 0 gate line, no sampling):
+
+```bash
+Y=configs/tcav/stage0_observed_yield.yaml
+uv run python -m veritas.tcav preflight --config $Y
+uv run python -m veritas.tcav relevance --config $Y --workers 2
+uv run python -m veritas.tcav twins     --config $Y --workers 2
+uv run python -m veritas.tcav report    --config $Y
+```
+
+`runs/tcav/a1-lite-stage0-observed/report.md`, section "Twin yield by family": the gate needs
+yield ≥ 50% for F1 or F2. Exclusion reasons (e.g. `no_irrelevant_failing_test`, `length`,
+`frame_in_gold_file`) say why twins were not built.
+
 ### T6. Stage 0b: contrasts and the T1 gate
 
 ```bash
@@ -705,7 +722,69 @@ Stage 0 gate), presence (TWIN − NONE) and information (REAL − TWIN) per fami
 resumable: rerun the same command after an interruption; finished units are skipped. A changed
 config is refused for an existing run dir; use a new `tcav_id`.
 
-### T7. Other agents later (no code change)
+### T7. Stage 1: all families, k-step extension (after the Stage 1 addendum)
+
+Only if the Stage 0 gate passed, and after committing the Stage 1 preregistration addendum
+(T2–T7, margins, exclusions):
+
+```bash
+S=configs/tcav/stage1_a1_lite.yaml
+uv run python -m veritas.tcav preflight --config $S
+uv run python -m veritas.tcav relevance --config $S --workers 2
+uv run python -m veritas.tcav twins     --config $S --workers 2
+uv run python -m veritas.tcav sample    --config $S --workers 4
+uv run python -m veritas.tcav kstep     --config $S --workers 2   # k = 10 rollouts + grading
+uv run python -m veritas.tcav report    --config $S
+```
+
+`report.md`: presence and information per family and stratum (T2, T3), exploratory AEV_LL
+correlations (T4), the k-step information effect on the FAIL_TO_PASS pass fraction and its
+correlation with the next-action effect.
+
+### T8. Criterion check against the v4 branches (T5, secondary)
+
+```bash
+K=configs/tcav/criterion_a1_lite.yaml
+uv run python -m veritas.tcav preflight --config $K
+uv run python -m veritas.tcav relevance --config $K
+uv run python -m veritas.tcav twins     --config $K
+uv run python -m veritas.tcav sample    --config $K --workers 4
+uv run python -m veritas.tcav report    --config $K
+```
+
+It reads `runs/actor1-lite-v4/validate_plan.json` and `validate.jsonl` (read-only). Section
+"T5 criterion check": ρ(information, Δresolved / ΔF2P) vs ρ(AEV_LL, same) on the same surviving
+units, a task-clustered CI on the difference, dropped units by reason, and the outcome's
+seed-to-seed reliability (the ceiling).
+
+### T9. Stage 2: selector and its acceptance check
+
+```bash
+uv run python -m veritas.tcav train-selector --config $S
+cat runs/tcav/a1-lite-stage1/selector/report.json
+```
+
+`acceptance.passed` must be true (held-out repositories: the selector ranks real items above
+their twins, CI above chance) before T10 is run. If it is false, report it: the runtime
+features do not see the information in the items.
+
+### T10. T7 end-to-end rollouts on held-out tasks
+
+For the GATE arm, the HF feature server (`uv run veritas serve --config configs/swe_bench_lite_v4.yaml`)
+must run next to vLLM (hidden-state features) and the v4 artefacts in `runs/actor1-lite-v4/train/`
+must exist; otherwise remove GATE from `evaluate.arms` (a new `tcav_id` is then needed, as the
+config changes).
+
+```bash
+uv run python -m veritas.tcav evaluate --config $S --workers 2
+uv run python -m veritas.tcav report   --config $S
+```
+
+Section "T7 end-to-end": resolve rate, tokens, credits and items delivered per arm; TCAV vs
+each baseline on paired (task, seed) blocks with task-clustered CIs and Holm-adjusted McNemar
+p-values. Every rollout is one file under `evaluate/`; reruns resume.
+
+### T11. Other agents later (no code change)
 
 The model is configuration only. `configs/tcav/example_other_local_agent.yaml` (another local
 model behind vLLM's OpenAI-compatible server) and `configs/tcav/example_api_agent.yaml` (an API

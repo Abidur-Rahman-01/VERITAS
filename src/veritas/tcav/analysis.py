@@ -15,7 +15,10 @@ from ..tools import ToolCall
 from ..util import atomic_write_json, atomic_write_text, read_json
 from .actions import Action, action_from_call, edit_overlaps_gold, goal_directed
 from .config import CONDITIONS, TcavConfig
+from .criterion import branch_outcomes, criterion
 from .estimands import aggregate, ladder_test, rate, split_half, unit_effects
+from .evaluate import evaluate_report
+from .kstep import kstep_report
 from .pipeline import select_units
 from .store import Source, Store
 
@@ -45,7 +48,8 @@ def _score(record: dict, unit: dict, rel: dict) -> dict:
 
 
 def collect(cfg: TcavConfig, store: Store, selection: dict) -> dict:
-    checkpoints, items, exclusions = [], [], defaultdict(Counter)
+    checkpoints, items, sets, exclusions = [], [], [], defaultdict(Counter)
+    yield_counts: dict[str, Counter] = defaultdict(Counter)
     status_by_condition: dict[str, Counter] = defaultdict(Counter)
     coverage: Counter = Counter()
     for key in selection["checkpoints"]:
@@ -88,10 +92,13 @@ def collect(cfg: TcavConfig, store: Store, selection: dict) -> dict:
                             **{f"{c}_odd": scored[c]["p_odd"] for c in scored}})
         for item in unit["items"]:
             result = item["twin_result"]
+            yield_counts[item["family"]]["ok" if result["ok"] else "excluded"] += 1
             if not result["ok"]:
                 exclusions[f"twin_{item['family']}"][result["reason"].split(":")[0]] += 1
                 continue
-            row = {"checkpoint_key": key, "task_id": unit["task_id"],
+            if not item.get("sampled", True):
+                continue  # twinned only for the ALL set
+            row = {"checkpoint_key": key, "task_id": unit["task_id"], "arm": item.get("arm", ""),
                    "evidence_id": item["evidence_id"], "family": item["family"],
                    "stratum": item["stratum"], "aev_single": item["aev_single"],
                    "ceiling": ceiling, "NONE": p_none,
@@ -104,7 +111,18 @@ def collect(cfg: TcavConfig, store: Store, selection: dict) -> dict:
                 row[f"{condition}_odd"] = res["p_odd"] if res else None
             row.update(unit_effects(row))
             items.append(row)
-    return {"checkpoints": checkpoints, "items": items,
+        unit_set = unit.get("set")
+        if unit_set is not None:
+            row = {"checkpoint_key": key, "task_id": unit["task_id"], "arm": "ALL",
+                   "aev": unit_set.get("aev_ll"), "NONE": p_none, "reason": unit_set["reason"]}
+            for condition in ("REAL", "TWIN"):
+                res = load(f"{key}/ALL/{condition}.json", f"ALL_{condition}")
+                row[condition] = res["p"] if res else None
+            row.update(unit_effects(row))
+            sets.append(row)
+    return {"checkpoints": checkpoints, "items": items, "sets": sets,
+            "twin_yield": {f: {**dict(c), "yield": c["ok"] / max(1, sum(c.values()))}
+                           for f, c in sorted(yield_counts.items())},
             "exclusions": {k: dict(v) for k, v in exclusions.items()},
             "status_by_condition": {k: dict(v) for k, v in status_by_condition.items()},
             "coverage": dict(coverage)}
@@ -130,6 +148,7 @@ def summarize(cfg: TcavConfig, data: dict) -> dict:
             c: (s.get("no_action", 0) + s.get("context_exceeded", 0)) / max(1, sum(s.values()))
             for c, s in data["status_by_condition"].items()},
         "exclusions": data["exclusions"], "coverage": data["coverage"],
+        "twin_yield": data["twin_yield"],
         "restore_modes": dict(Counter(c["restore_mode"] for c in checkpoints)),
     }
     report["T1_ladder"] = ladder_test(usable, n_boot, seed)
@@ -208,7 +227,19 @@ def markdown(report: dict) -> str:
         lines.append(f"| {name} | {_fmt(e['presence'])} | {_fmt(e['information'])} | "
                      f"{_fmt(e['presence_minus_information'])} | {_fmt(e['para_gap'])} |")
     lines += ["", f"Information split-half reliability: {report['information_split_half']}", "",
-              "## Exclusions", ""]
+              "## Twin yield by family (Stage 0 gate: >= 50% for F1 or F2)", ""]
+    lines += [f"- {f}: {v}" for f, v in report["twin_yield"].items()]
+    lines += ["", f"k-step extension: {report.get('kstep')}", ""]
+    if "T5_criterion" in report:
+        lines += ["## T5 criterion check (secondary)", "", f"{report['T5_criterion']}", ""]
+    if "selector" in report:
+        acc = report["selector"]["acceptance"]
+        lines += ["## Selector (Stage 2)", "", f"- training units: {report['selector']['n_units']}",
+                  f"- acceptance (real ranked above twin, held-out repos): {acc}", ""]
+    if "T7_evaluate" in report:
+        lines += ["## T7 end-to-end", "", f"- arms: {report['T7_evaluate']['arms']}",
+                  f"- TCAV vs baselines: {report['T7_evaluate']['TCAV_vs']}", ""]
+    lines += ["## Exclusions", ""]
     lines += [f"- {k}: {v}" for k, v in sorted(report["exclusions"].items())]
     lines += ["", "## Samples", "", f"- status by condition: {report['status_by_condition']}",
               f"- no-action share: {report['no_action_share']}", "",
@@ -218,7 +249,33 @@ def markdown(report: dict) -> str:
 
 def build_report(cfg: TcavConfig, source: Source, store: Store) -> dict:
     selection = select_units(cfg, source, store)
-    report = summarize(cfg, collect(cfg, store, selection))
+    data = collect(cfg, store, selection)
+    report = summarize(cfg, data)
+    kstep = kstep_report(cfg, store)
+    if kstep["n_units"]:
+        info = {(r["checkpoint_key"], r["evidence_id"]): r["information"] for r in data["items"]}
+        pairs = [(info[(r["checkpoint_key"], r["evidence_id"])], r["information_delta_f2p"])
+                 for r in kstep["rows"] if r["information_delta_f2p"] is not None
+                 and info.get((r["checkpoint_key"], r["evidence_id"])) is not None]
+        kstep["rho_next_action_vs_kstep_information"] = safe_spearman(
+            [a for a, _ in pairs], [b for _, b in pairs])
+        kstep["n_paired"] = len(pairs)
+    report["kstep"] = {k: v for k, v in kstep.items() if k != "rows"}
+    if selection.get("mode") == "validation":
+        units = [{"checkpoint_key": r["checkpoint_key"], "task_id": r["task_id"],
+                  "arm": r["arm"], "information": r["information"], "presence": r["presence"],
+                  "aev": r["aev_single"]} for r in data["items"]]
+        units += [{"checkpoint_key": r["checkpoint_key"], "task_id": r["task_id"], "arm": "ALL",
+                   "information": r["information"], "presence": r["presence"], "aev": r["aev"]}
+                  for r in data["sets"]]
+        report["T5_criterion"] = criterion(cfg, units,
+                                           branch_outcomes(source.validate_rows()))
+    selector_report = store.dir / "selector" / "report.json"
+    if selector_report.exists():
+        report["selector"] = read_json(selector_report)
+    evaluation = evaluate_report(cfg, store)
+    if evaluation["n_runs"]:
+        report["T7_evaluate"] = evaluation
     report["source_run_dir"] = selection["source_run_dir"]
     report["config_sha256"] = cfg.digest()
     atomic_write_json(store.path("report.json"), report)

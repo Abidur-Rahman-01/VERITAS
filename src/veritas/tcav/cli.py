@@ -9,11 +9,14 @@ import sys
 from ..backend import Backend
 from .analysis import build_report
 from .config import CONDITIONS, load_tcav_config
+from .evaluate import run_evaluate
+from .kstep import run_kstep
 from .pipeline import run_relevance, run_sample, run_twins
 from .preflight import preflight
 from .store import Source, Store, make_agent_backend, token_counter
 
-PHASES = ("preflight", "relevance", "twins", "sample", "report", "all")
+PHASES = ("preflight", "relevance", "twins", "sample", "kstep", "report", "train-selector",
+          "evaluate", "all")
 
 
 def main(argv: list[str] | None = None, backend: Backend | None = None,
@@ -30,7 +33,8 @@ def main(argv: list[str] | None = None, backend: Backend | None = None,
     cfg = load_tcav_config(args.config)
     source = Source(cfg)
     store = Store(cfg)
-    needs_model = args.phase in ("preflight", "twins", "sample", "all")
+    needs_model = args.phase in ("preflight", "twins", "sample", "kstep", "train-selector",
+                                 "evaluate", "all")
     agent = backend if backend is not None else (make_agent_backend(cfg, source)
                                                  if needs_model else None)
     count = token_counter(cfg, agent) if agent is not None else None
@@ -50,6 +54,17 @@ def main(argv: list[str] | None = None, backend: Backend | None = None,
         elif phase == "sample":
             results[phase] = run_sample(cfg, source, store, agent, count, args.workers,
                                         set(args.only) if args.only else None)
+        elif phase == "kstep":
+            results[phase] = run_kstep(cfg, source, store, agent, count, args.workers)
+        elif phase == "train-selector":
+            from .selector import train_selector
+
+            report = train_selector(cfg, source, store, count)
+            results[phase] = {"n_units": report["n_units"],
+                              "acceptance_passed": report["acceptance"]["passed"],
+                              "report": str(store.dir / "selector" / "report.json")}
+        elif phase == "evaluate":
+            results[phase] = run_evaluate(cfg, source, store, agent, count, args.workers)
         elif phase == "report":
             report = build_report(cfg, source, store)
             results[phase] = {"T1_supported": report["T1_ladder"]["supported"],

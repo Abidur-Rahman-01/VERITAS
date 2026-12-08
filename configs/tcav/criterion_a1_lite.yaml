@@ -1,0 +1,15 @@
+# TCAV criterion check (T5, secondary): the 30 v4 RQ2 validation checkpoints, their TOP and
+# BOTTOM items and the ALL set (with TWIN-ALL), joined to the 240 executed v4 branches
+# (runs/actor1-lite-v4/validate_plan.json and validate.jsonl, read-only).
+tcav_id: a1-lite-criterion
+source:
+  config: configs/swe_bench_lite_v4.yaml
+  scorer_config: configs/swe_bench_lite_v4_scorer.yaml
+select:
+  mode: validation
+sampling:
+  n_samples: 16
+  seed_base: 7000
+  max_turns: 3
+  max_new_tokens: 1536
+  conditions: [NONE, REAL, TWIN, PARA]

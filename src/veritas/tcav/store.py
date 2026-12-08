@@ -48,6 +48,15 @@ class Source:
         path = self.run_dir / "labels" / f"{key}.json"
         return read_json(path) if path.exists() else None
 
+    def validation_plan(self) -> list[dict]:
+        """The v4 RQ2 plan: [{key, top, bottom}] with labelled TOP/BOTTOM item rows."""
+        return read_json(self.run_dir / "validate_plan.json")
+
+    def validate_rows(self) -> list[dict]:
+        """The executed v4 validation branches (arm, seed, grade) per checkpoint."""
+        path = self.run_dir / "validate.jsonl"
+        return list(read_jsonl(path)) if path.exists() else []
+
     def paraphrase(self, item: dict) -> dict | None:
         """The v4 paraphrase of ``item`` (scorer cache), or None if absent or not accepted."""
         if self.scorer_dir is None:
