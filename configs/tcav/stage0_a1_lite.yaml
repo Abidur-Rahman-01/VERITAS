@@ -44,3 +44,4 @@ analysis:
   n_boot: 5000
   ceiling: 0.8             # checkpoints with p_NONE > 0.8 are excluded (spec section 6.3)
   seed: 0
+  delta: 0.05              # T2 equivalence margin (preregistration addendum, section 3)

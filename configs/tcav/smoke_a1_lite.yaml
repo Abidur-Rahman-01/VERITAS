@@ -1,0 +1,33 @@
+# TCAV smoke run on the GPU host (README, TCAV step T4b): the Stage 0 settings on 2 checkpoints
+# with 2 samples, to check the real path (Docker snapshot restore or base image + diff, coverage
+# trace, twin rewrite by the agent, vLLM sampling, report) in minutes before Stage 0 starts.
+# Its own tcav_id, so the Stage 0 run directory stays untouched. Not part of any result.
+tcav_id: a1-lite-smoke
+source:
+  config: configs/swe_bench_lite_v4.yaml
+  scorer_config: configs/swe_bench_lite_v4_scorer.yaml
+  # run_dir: /data/veritas/runs/actor1-lite-v4
+# server_overrides:
+#   model_path: /home/user/models/SWE-Lego-Qwen3-8B
+select:
+  splits: [train, dev]
+  families: [F5, F6]
+  n_checkpoints: 2
+  max_items: 4
+  seed: 0
+sampling:
+  n_samples: 2
+  seed_base: 7000
+  max_turns: 3
+  max_new_tokens: 1536
+  conditions: [NONE, REAL, TWIN, PARA, L3, L2, L1]
+twins:
+  length_tolerance: 0.10
+  rewrite_max_new_tokens: 400
+relevance:
+  coverage: true
+  coverage_timeout: 900
+analysis:
+  n_boot: 200
+  ceiling: 0.8
+  seed: 0

@@ -7,10 +7,22 @@ predicts that value from the agent's own hidden states and uses the prediction t
 deliver. The research design, literature review and analysis plan are in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-This README has two parts:
-- **Experimental setup:** what is measured and how; read it first.
-- **Runbook (§1–§13):** takes a fresh machine from nothing to the final report. Follow the steps
-  in order, running every command from the repository root.
+> **Start here.** The experiment to run now is **TCAV** (ICML 2027 main track). Its complete
+> runbook is the section [TCAV: end-to-end runbook](#tcav-end-to-end-runbook) near the end of
+> this file. It is self-contained: it takes a fresh Ubuntu machine with an NVIDIA GPU to every
+> result and the paper's numbers, and lists every prerequisite, model, dataset and image with its
+> link and pinned revision. Follow it top to bottom (T0 → T15), running every command from the
+> repository root. Do **not** run §1–§13 for TCAV.
+>
+> Sections §0–§13 and S1–S12 below document the original VERITAS v1 study (SWE-rebench-V2,
+> `configs/study.yaml`, `veritas serve`). They are kept as the record of that study. TCAV builds
+> on the later **v4** study (SWE-bench Lite, `configs/swe_bench_lite_v4.yaml`, vLLM), whose run
+> record is `docs/STUDY_3DAY.md` §16 and whose rebuild is TCAV step T2b.
+
+This README has three parts:
+- **VERITAS v1 experimental setup (S1–S12)** and **v1 runbook (§0–§13):** the original study.
+- **TCAV: end-to-end runbook (T0–T15):** the experiment to run.
+- **Rules the code enforces** and the **code map**.
 
 ---
 
@@ -344,7 +356,13 @@ uv run ruff check .
 uv run pytest -q
 ```
 
-- **Expected test result:** `36 passed`.
+- **Expected test result:** `130 passed, 1 skipped` (the skipped test needs
+  `data/raw/swe_bench_lite.jsonl`; after `uv run veritas fetch-data --config configs/swe_bench_lite.yaml`
+  it runs too). The TCAV tests alone (`uv run pytest -q tests/tcav`): `55 passed`.
+- **Lint:** `ruff check .` reports 15 findings, all in v4 files (`configs/openhands053/`,
+  `backend.py`, `extended.py`, `probe.py`, two v4 tests). They are known, do not affect results,
+  and are left unchanged so the v4 code stays as it produced the paper. The TCAV code must be clean:
+  `uv run ruff check src/veritas/tcav tests/tcav` prints `All checks passed!`.
 - **What the tests cover:** the end-to-end pipeline on real git repositories with a scripted
   model, plus the model server on a tiny real Qwen model. The tiny model's checkpoint is
   downloaded the first time; offline, those 4 tests are skipped.
@@ -612,7 +630,9 @@ docker images 'veritas-snap' -q | xargs -r docker rmi -f
 - **Hardware verification.** The Docker and CUDA paths are exercised for the first time by the
   smoke test in §7. Throughput numbers in docs §9.2 are planning estimates until then.
 
-## TCAV (main-track follow-up, branch `tcav-main-track`)
+## TCAV: end-to-end runbook
+
+*(Main-track follow-up to the VERITAS audit; on `main` since PR #1, developed on `tcav-main-track`.)*
 
 TCAV asks whether the agent acts on the *information* in a feedback item or only on the fact that
 feedback arrived. For each evidence item at a frozen v4 checkpoint, it samples the agent's next
@@ -627,38 +647,139 @@ changed; TCAV lives in `src/veritas/tcav/`, `configs/tcav/` and `tests/tcav/`.
 family (F5–F7 by location substitution and actor rewrite, F1–F4 by the v4 producers run on
 failing tests that never call gold code); the ladder; next-action sampling; the k-step
 extension; the criterion check against the v4 branches (T5); the selector with its twin
-acceptance check; end-to-end rollouts against the baselines (T7); one report. **Not
-implemented:** the mixed-effects robustness model (statsmodels is not a dependency; the
-task-clustered bootstrap is the primary analysis).
+acceptance check; end-to-end rollouts against the baselines (T7); one report with the
+preregistered decisions (T1–T4 verdicts, the Mantel–Haenszel robustness check); A1 on
+SWE-rebench-V2 (T12); paper macros and the T6 table from the reports (T13); the runner
+`scripts/tcav_run.sh`. The spec's mixed-effects model is replaced, before any data, by the
+Mantel–Haenszel check (addendum §4): it needs no new dependency.
+
+**Preregistration:** `docs/superpowers/specs/2026-12-28-tcav-preregistration-addendum.md` fixes
+T1–T7, δ = 0.05, exclusions and the run order. It is a DRAFT until the author reviews it. The author
+replaces the status line (`Status: **DRAFT, …**`) with e.g. `Status: frozen 2027-01-02.`, commits
+and pushes it (on any machine), and the GPU host runs `git pull`. This must happen **before the
+first `sample` phase**; `scripts/tcav_run.sh` refuses to sample while the file is a draft, has
+uncommitted changes or is not committed. An agent running this runbook must not change or commit
+the addendum itself; it stops and asks the author.
+
+**Rules for whoever runs this** (person or agent):
+- Run every command from the repository root. Run long commands inside `tmux` (T0b).
+- Never edit the v4 files: `src/veritas/*.py` outside `tcav/`, `configs/*.yaml` except as stated,
+  `paper/`. TCAV code is in `src/veritas/tcav/`, `configs/tcav/`, `tests/tcav/`, `paper_tcav/`.
+- Never edit a TCAV config after its run directory `runs/tcav/<tcav_id>/` exists: the run refuses
+  it. To change a setting, use a new `tcav_id`, and report the change as a deviation.
+- Never delete or hand-edit anything under `runs/` (ledgers are hash-chained). Back it up (T15).
+- A gate failure is a result, not an error: stop, keep the files, and report it (T14).
+
+### TCAV for ICML 2027: schedule
+
+Deadlines (AoE): abstract **14 January 2027**, full paper **22 January 2027**. Run in this order
+(addendum §5); if time runs out, cut from the bottom and name every cut run in the paper. Days are
+planning estimates from the v4 collection rate (291 rollouts in about a day on a 16 GB GPU with 3
+workers); Stage 0 measures the real sampling rate, so re-plan after it.
+
+| Day | Command (the matching vLLM server must run, T3 / T11) | What it gives |
+|---|---|---|
+| 0 | T0b–T4 setup, copy the v4 data (T2), start vLLM (T3), `scripts/tcav_run.sh smoke` (T4b); the author commits the addendum | a working real path |
+| 1 | `scripts/tcav_run.sh stage0` (T5–T6) | T1 gate, twin yield gate |
+| 1–3 | `scripts/tcav_run.sh stage1` (T7–T8) | T2, T3, T4, k-step, T5 |
+| 3–4 | `scripts/tcav_run.sh t7` (T9–T10; feature server next to vLLM) | selector, T7 for A1 |
+| 4–7 | `scripts/tcav_run.sh agent qwen3coder30b` (T11) | T6 second agent, T4 on its labels |
+| 7–9 | `scripts/tcav_run.sh rebench` (T12) | T6 post-cutoff benchmark |
+| 9–11 | `scripts/tcav_run.sh agent devstral` (T11) | T6 second family |
+| 12+ | `scripts/tcav_run.sh paper`, then `paper_tcav/build.sh` (T13) | every number in the paper |
+
+The runner runs one stage unattended, retries a failed phase twice, and stops at every gate with
+the reason (T1 not supported, twin yield below 50%, format gate or selector acceptance failed).
+After a stop, fix the cause and rerun the same command: every phase resumes. Run it inside
+`tmux` (`tmux new -s tcav`), so a closed terminal does not stop it. Worker counts:
+`WORKERS_SAMPLE` (default 4), `WORKERS_DOCKER` (2), `WORKERS_COLLECT` (3). The T-step sections
+below give each command on its own, for when a stage must be run by hand.
 
 ### T0. What TCAV needs (checklist)
 
-| Need | What exactly | Where it comes from | Step |
-|---|---|---|---|
-| Machine | 1 NVIDIA GPU (A1: 24 GB; Qwen3-Coder-30B: ≥ 48 GB), 64 GB RAM, ≥ 400 GB free disk, Ubuntu (or WSL2), Docker without sudo | — | §1–§2 of this README |
-| Code | branch `tcav-main-track` | GitHub | T1 |
-| Agent model (A1) | `Lego-X/SWE-Lego-Qwen3-8B` at revision `00f37992485b78e9579a2674161d512781aee21e` (16 GB) | Hugging Face | T2 |
-| More agents | `Qwen/Qwen3-Coder-30B-A3B-Instruct` (61 GB), `mistralai/Devstral-Small-2507` (47 GB), pinned revisions | Hugging Face | T11 |
-| Generation server | vLLM (separate virtual environment), FP8 weights + FP8 KV cache, served name `actor1`, port 8000 | PyPI | T3 |
-| Feature server (GATE arm of step T10 only) | `veritas serve` (HF, NF4), port 8765 | this repository | T10 |
-| Benchmark | SWE-bench Lite, `SWE-bench/SWE-bench_Lite` at revision `b0dde1093fe417d83b7184254edf8199c1f0dff5`, split `test` (300 tasks) | Hugging Face | T2b (only when the v4 run is rebuilt) |
-| Task environments | one Docker image per task, `swebench/sweb.eval.x86_64.<id>:latest` | Docker Hub | T2 |
-| v4 run data | `runs/actor1-lite-v4/` (tasks, split, checkpoint exports, labels, validation branches, trained gate) and `runs/actor1-lite-v4-scorer/` (paraphrases) | the v4 host (copy) or a rebuild (T2b) | T2 |
+Every model and dataset below was checked on 2026-12-28: each pinned revision exists, and none is
+gated or private, so **no Hugging Face token and no API key are needed**.
 
-No API key and no frontier model are needed. More agents are config only (T11).
+| Need | What exactly | Link | Step |
+|---|---|---|---|
+| GPU | 1 NVIDIA GPU. A1 alone: 24 GB. Qwen3-Coder-30B-A3B and Devstral-Small: ≥ 48 GB (80 GB is comfortable). Driver with CUDA 12.x | — | T0b |
+| CPU, RAM | ≥ 8 cores (task containers run on the CPU, 2 cores each), 64 GB RAM | — | — |
+| Disk | ≥ 600 GB free on the disk that holds Docker's data (`/var/lib/docker`): ≈ 0.3 TB SWE-bench Lite images + rebench images + checkpoint snapshot images; plus 124 GB of model weights (`/home/user/models`) and the run directories | — | T0b |
+| OS | Ubuntu 22.04 or 24.04, x86-64 (WSL2 with the NVIDIA WSL driver also works). Task images are x86-64; macOS cannot run them | — | T0b |
+| Network | Downloads, image pulls, `git pull`. Task containers themselves run with `--network none` | — | — |
+| Accounts | A free Docker Hub account (`docker login`): anonymous pulls are rate-limited and ~300 images are needed. No other account | https://hub.docker.com/signup | T0b |
+| System software | NVIDIA driver, Docker Engine (no NVIDIA container toolkit), git, curl, tmux, rsync, build-essential, uv; optional TeX Live for the paper | https://docs.docker.com/engine/install/ubuntu/, https://docs.astral.sh/uv/ | T0b |
+| Code | `https://github.com/Abidur-Rahman-01/VERITAS`, branch `main` (public) | https://github.com/Abidur-Rahman-01/VERITAS | T1 |
+| Python | 3.12 (from `.python-version`; uv downloads it) | — | T1 |
+| Agent A1 | `Lego-X/SWE-Lego-Qwen3-8B` @ `00f37992485b78e9579a2674161d512781aee21e` (16 GB, Apache-2.0) | https://huggingface.co/Lego-X/SWE-Lego-Qwen3-8B | T2 |
+| Agent 2 | `Qwen/Qwen3-Coder-30B-A3B-Instruct` @ `b2cff646eb4bb1d68355c01b18ae02e7cf42d120` (61 GB, Apache-2.0) | https://huggingface.co/Qwen/Qwen3-Coder-30B-A3B-Instruct | T11 |
+| Agent 3 | `mistralai/Devstral-Small-2507` @ `bd165ab26cebbcc2eea2c4ecbfc07f3ac42b3c39` (47 GB, Apache-2.0) | https://huggingface.co/mistralai/Devstral-Small-2507 | T11 |
+| Generation server | vLLM **0.32.0** in its own virtual environment; FP8 weights, FP8 KV cache, port 8000 | https://pypi.org/project/vllm/0.32.0/ | T3 |
+| Feature server (GATE arm of T10 only) | `veritas serve` (this repository; HF transformers, NF4), port 8765 | — | T10 |
+| Benchmark 1 | SWE-bench Lite, `SWE-bench/SWE-bench_Lite` @ `b0dde1093fe417d83b7184254edf8199c1f0dff5`, split `test` (300 tasks). Needed only to rebuild v4 (T2b) or for new agents (T11) | https://huggingface.co/datasets/SWE-bench/SWE-bench_Lite | T2b, T11 |
+| Benchmark 1 images | one per task, `swebench/sweb.eval.x86_64.<instance id with "__" replaced by "_1776_">:latest`, e.g. `swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest` | https://hub.docker.com/u/swebench | T2 |
+| Benchmark 2 | SWE-rebench-V2, `nebius/SWE-rebench-V2` @ `d7608f017a29ab256400ad4b73d5248d97204966`, split `train`, Python tasks created on or after 2025-05-01 (193 after filters) | https://huggingface.co/datasets/nebius/SWE-rebench-V2 | T12 |
+| Benchmark 2 images | one per task under `docker.io/swerebenchv2/`, named in the dataset | https://hub.docker.com/u/swerebenchv2 | T12 |
+| A1 training ids (excluded from benchmark 2) | `Lego-X/SWE-Lego-Real-Data` @ `879c96b91dfa321b4d1c621d149a9200f8a1d118`, `Lego-X/SWE-Lego-Synthetic-Data` @ `3e745545b07516f8772d2b7ecc5d3bbee84c012c` (downloaded by `fetch-data`) | https://huggingface.co/datasets/Lego-X/SWE-Lego-Real-Data, https://huggingface.co/datasets/Lego-X/SWE-Lego-Synthetic-Data | T12 |
+| v4 run data | `runs/actor1-lite-v4/` (tasks, split, checkpoint exports, labels, validation branches, trained gate) and `runs/actor1-lite-v4-scorer/` (paraphrases). Not in git, not downloadable: copied from the host that ran v4, or rebuilt | the v4 host | T2, T2b |
+| Preregistration | the committed addendum (above) | this repository | before T5 |
+| Paper build (optional, any machine) | `pdflatex` + `bibtex` (TeX Live) and the ICML 2027 style files | https://icml.cc/Conferences/2027/AuthorInstructions | T13 |
+
+Time: about 12 days of mostly unattended running on one GPU for everything (schedule above).
+
+### T0b. Install system software (once per machine)
+
+```bash
+# 1. NVIDIA driver: must list the GPU and a CUDA 12.x driver version.
+nvidia-smi            # if missing: sudo ubuntu-drivers install, reboot, check again
+                      # (WSL2: install the Windows NVIDIA driver; no Linux driver inside WSL)
+
+# 2. Basic tools (build-essential: vLLM compiles kernels on first start).
+sudo apt-get update
+sudo apt-get install -y git curl tmux rsync build-essential ca-certificates
+
+# 3. Docker Engine, usable without sudo. The NVIDIA container toolkit is NOT needed.
+curl -fsSL https://get.docker.com | sh
+sudo usermod -aG docker "$USER"
+newgrp docker                       # or log out and back in
+docker run --rm hello-world         # must work without sudo
+docker login                        # Docker Hub account: raises the pull rate limit
+docker info --format '{{.DockerRootDir}}'   # this disk needs >= 600 GB free: df -h <that dir>
+
+# 4. uv (Python package and project manager).
+curl -LsSf https://astral.sh/uv/install.sh | sh
+exec "$SHELL" -l                    # new shell so that `uv` is on PATH
+uv --version
+
+# 5. Optional, only to build the paper on this machine (about 2 GB):
+sudo apt-get install -y texlive-latex-extra texlive-fonts-recommended texlive-science
+```
+
+Keep long runs alive with `tmux`: `tmux new -s tcav` opens a session; `Ctrl-b c` opens a new
+window (use window 0 for vLLM, window 1 for the runner); `Ctrl-b d` detaches; `tmux attach -t tcav`
+re-attaches after an SSH drop.
 
 ### T1. Get the code on the GPU host
 
 ```bash
 git clone https://github.com/Abidur-Rahman-01/VERITAS.git veritas   # skip if already cloned
 cd veritas
-git fetch && git checkout tcav-main-track && git pull
+git fetch && git checkout main && git pull          # TCAV was merged to main in PR #1
 uv sync --extra dev --extra gpu --extra data
 uv run python -c "import torch; print(torch.cuda.is_available())"    # must print True
-uv run pytest -q tests/tcav          # expected: 48 passed (no GPU, no Docker needed)
+uv run ruff check src/veritas/tcav tests/tcav   # All checks passed!
+uv run pytest -q tests/tcav          # expected: 55 passed (no GPU, no Docker needed)
+uv run pytest -q                     # whole suite: 130 passed, 1 skipped (about 10 min)
 ```
 
-If `cuda.is_available()` is `False`, install the torch build matching the driver (§3).
+- `uv sync` installs Python 3.12 and every dependency from `uv.lock`. Always pass all three
+  extras: `uv sync` removes packages it was not asked for.
+- If `cuda.is_available()` prints `False`, the torch build does not match the driver. Install
+  the CUDA build that matches `nvidia-smi`, e.g.
+  `uv pip install torch --index-url https://download.pytorch.org/whl/cu126`, and check again.
+- The one skipped test needs `data/raw/swe_bench_lite.jsonl`; it runs after `fetch-data` (T11).
+  `uv run ruff check .` (whole repo) reports 15 known findings in v4 files; they are expected.
+- To get later changes (for example the committed addendum): `git pull`, then `uv sync --extra dev --extra gpu --extra data`.
 
 ### T2. Download the model, the task images and the v4 data
 
@@ -682,18 +803,28 @@ relative to the repository root); it never writes there, only to `runs/tcav/<tca
 | tasks, split, checkpoint exports, labels, ledger, `validate_plan.json`, `validate.jsonl`, `train/` | `runs/actor1-lite-v4/` | `configs/swe_bench_lite_v4.yaml` |
 | paraphrases (PARA condition) | `runs/actor1-lite-v4-scorer/variants/_paraphrases/` | `configs/swe_bench_lite_v4_scorer.yaml` |
 
-If the v4 run was made on another machine, copy both directories (run directories are not in
-git):
+Where the v4 data comes from decides what to do:
+
+| Case | Do |
+|---|---|
+| This machine ran v4 (the directories exist in `runs/`) | nothing; check with `uv run veritas status` below |
+| Another machine ran v4 and can be reached | copy both directories with `rsync` (below) |
+| The v4 run exists nowhere | rebuild it (T2b; days of GPU time, new checkpoints) |
+
+Copy (replace `OLD_HOST` and the path with the old machine's SSH name and repository path; run
+directories are not in git):
 
 ```bash
 mkdir -p runs
-rsync -a OLD_HOST:veritas/runs/actor1-lite-v4        runs/
-rsync -a OLD_HOST:veritas/runs/actor1-lite-v4-scorer runs/
-uv run veritas status --config configs/swe_bench_lite_v4.yaml     # "ledger": "verified"
+rsync -a --info=progress2 OLD_HOST:veritas/runs/actor1-lite-v4        runs/
+rsync -a --info=progress2 OLD_HOST:veritas/runs/actor1-lite-v4-scorer runs/
+uv run veritas status --config configs/swe_bench_lite_v4.yaml     # must show "ledger": "verified"
+ls runs/actor1-lite-v4/checkpoints | wc -l                        # about 573 checkpoint exports
+test -f runs/actor1-lite-v4/validate_plan.json && test -d runs/actor1-lite-v4/train && echo ok
 ```
 
-Only if the directory must stay elsewhere, set `source.run_dir` in the TCAV config. If the v4
-run no longer exists anywhere, rebuild it (T2b).
+Only if the directory must stay elsewhere, set `source.run_dir` in every TCAV config before its
+first run.
 
 **Task images.** Every checkpoint export names a Docker snapshot image (`snapshot_id`) with
 the agent's workspace. Snapshots exist only on the host that ran v4 (`docker save` / `docker
@@ -738,8 +869,9 @@ Every command resumes when run again. Check each summary for `"failed": 0` befor
 vLLM lives in its own virtual environment (its torch pin must not change the project's):
 
 ```bash
-uv venv ~/vllm-env && source ~/vllm-env/bin/activate
-uv pip install vllm          # v4 used vLLM 0.32 (docs/STUDY_3DAY.md §16); same major version recommended
+uv venv --python 3.12 ~/vllm-env && source ~/vllm-env/bin/activate
+uv pip install "vllm==0.32.0"      # the version v4 used (docs/STUDY_3DAY.md §16)
+vllm --version                     # 0.32.0
 deactivate
 ```
 
@@ -794,7 +926,28 @@ paraphrases (warnings only); a snapshot or base image for every selected checkpo
 one-token generation from the agent; transcript + packet + 1,536 new tokens within the context
 limit. Exit code 1 names what is missing. **Do not continue until `"ok": true`.**
 
+### T4b. Smoke run on the real path (minutes)
+
+The tests use a local sandbox and a fake model. This run checks the real path once on the host:
+Docker snapshot restore (or base image + `diff` with the tree-hash check), the FAIL_TO_PASS
+coverage trace, the twin rewrite by the agent, vLLM sampling and the report. It uses 2
+checkpoints and 2 samples, has its own run directory and is not part of any result.
+
+```bash
+M=configs/tcav/smoke_a1_lite.yaml
+uv run python -m veritas.tcav all    --config $M --workers 2   # preflight, relevance, twins, sample, report
+cat runs/tcav/a1-lite-smoke/report.md
+```
+
+Check: exit code 0; `runs/tcav/a1-lite-smoke/units/` holds 2 checkpoint files with twins built or
+an exclusion reason per item; `samples/` holds sample files for every condition; `report.md` exists.
+Parse failures and "no action" shares are in the report; a 100% share means the agent's output
+is not being parsed, so stop and look at one sample file. If a step fails, fix it here, then run
+Stage 0 (a fresh `tcav_id`, so the smoke run never mixes with results).
+
 ### T5. Stage 0a: base rate and twin yield (no condition contrasts)
+
+Commit the preregistration addendum first (see the start of this section).
 
 ```bash
 C=configs/tcav/stage0_a1_lite.yaml
@@ -805,8 +958,8 @@ uv run python -m veritas.tcav report    --config $C
 ```
 
 Read `runs/tcav/a1-lite-stage0/report.md`: NONE base rate, ceiling exclusions, coverage status,
-and twin/ladder exclusions by reason. Then write the preregistration addendum (T1 decision rule,
-N, outcome definition, ceiling rule; spec §5, §10) and **commit it before Stage 0b**.
+and twin/ladder exclusions by reason. (The spec wrote the addendum after this step; for ICML it is
+committed before it, so no rule depends on this base rate.)
 
 Then the observed-family twin yield (second Stage 0 gate line, no sampling):
 
@@ -830,15 +983,16 @@ uv run python -m veritas.tcav report --config $C
 ```
 
 `report.md` gives the ladder means, L3 − L1 with a task-clustered 95% CI, **`supported`** (the
-Stage 0 gate), presence (TWIN − NONE) and information (REAL − TWIN) per family and stratum, the
+Stage 0 gate), the section "Preregistered decisions" (T2, T3, T4 verdicts and the Mantel–Haenszel
+check), presence (TWIN − NONE) and information (REAL − TWIN) per family and stratum, the
 |REAL − PARA| noise floor, split-half reliability, and no-action shares. Every phase is
 resumable: rerun the same command after an interruption; finished units are skipped. A changed
 config is refused for an existing run dir; use a new `tcav_id`.
 
-### T7. Stage 1: all families, k-step extension (after the Stage 1 addendum)
+### T7. Stage 1: all families, k-step extension
 
-Only if the Stage 0 gate passed, and after committing the Stage 1 preregistration addendum
-(T2–T7, margins, exclusions):
+Only if the Stage 0 gate passed (the committed addendum already fixes T2–T7, margins and
+exclusions):
 
 ```bash
 S=configs/tcav/stage1_a1_lite.yaml
@@ -850,8 +1004,8 @@ uv run python -m veritas.tcav kstep     --config $S --workers 2   # k = 10 rollo
 uv run python -m veritas.tcav report    --config $S
 ```
 
-`report.md`: presence and information per family and stratum (T2, T3), exploratory AEV_LL
-correlations (T4), the k-step information effect on the FAIL_TO_PASS pass fraction and its
+`report.md`: presence and information per family, stratum and pooled group (`observed` = F1–F4,
+`opinion` = F5–F6), the preregistered T2/T3/T4 decisions, the k-step information effect on the FAIL_TO_PASS pass fraction and its
 correlation with the next-action effect.
 
 ### T8. Criterion check against the v4 branches (T5, secondary)
@@ -885,8 +1039,9 @@ features do not see the information in the items.
 
 The GATE arm (the v4 AEV_LL gate) reads hidden-state features at every checkpoint, so the HF
 feature server must run **next to** vLLM, and `runs/actor1-lite-v4/train/` must exist. On one
-24 GB GPU, restart vLLM with `--gpu-memory-utilization 0.55` (FP8 weights ≈ 9 GB + KV cache),
-then start the feature server in a third terminal:
+24 GB GPU, restart vLLM with `--gpu-memory-utilization 0.55` (FP8 weights ≈ 9 GB + KV cache);
+on a 48 GB GPU use `0.6`, on an 80 GB GPU `0.75`, so that about 16–20 GB stay free for the
+feature server (it peaked at 15.9 GB in v4). Then start the feature server in a third terminal:
 
 ```bash
 uv run veritas serve --config configs/swe_bench_lite_v4.yaml     # port 8765, NF4
@@ -920,8 +1075,9 @@ another; each needs the GPU to itself.
 
 All agents run with FP8 weights and FP8 KV cache at a 49,152-token context, so they differ in
 weights, not in harness limits. GPU memory: Qwen3-Coder ≈ 31 GB of FP8 weights, Devstral ≈ 24 GB,
-plus KV cache; label and feature phases for Qwen3-Coder also load it in the HF feature server
-(FP8, ≈ 31 GB), which runs with vLLM stopped.
+plus KV cache, so both need a GPU of at least 48 GB. `veritas label` for Qwen3-Coder scores on the
+same vLLM server (its config sets `score_url`); no feature server is needed for these agents,
+because their T7 has no GATE arm and the selector uses log-probability features only.
 
 What each agent provides:
 
@@ -1006,10 +1162,105 @@ uv run python -m veritas.tcav report    --config $T
 `runs/tcav/<tcav_id>/report.md` has the same sections as A1's, so the agents are compared section
 by section (presence, information, ladder, k-step).
 
+**7. Selector and T7 rollouts for the agent** (same as T9–T10, without the GATE arm, which needs
+v4 AEV_LL artefacts this agent does not have; the configs already leave it out):
+
+```bash
+uv run python -m veritas.tcav train-selector --config $T
+cat runs/tcav/<tcav_id>/selector/report.json     # acceptance.passed must be true before evaluate
+uv run python -m veritas.tcav evaluate       --config $T --workers 2
+uv run python -m veritas.tcav report         --config $T
+```
+
 **API or other local models.** The model is configuration only:
 `configs/tcav/example_other_local_agent.yaml` and `configs/tcav/example_api_agent.yaml` (the key
 is read from an environment variable) show the two cases. The same rule holds: collect the
 agent's own checkpoints first, then point `source.config` at its study config.
+
+### T12. A1 on SWE-rebench-V2 (T6: benchmark after the training cutoff)
+
+A1's own checkpoints on SWE-rebench-V2 Python tasks created on or after 2025-05-01 (193 tasks after
+the filters; SWE-Lego training ids removed), collected with the v4 harness
+(`configs/swe_rebench_v2_v4.yaml`: the v4 Lite config with the rebench data section and the
+image's own WORKDIR). Same vLLM server as A1 (T3). Images: `docker.io/swerebenchv2/*`, one per
+task, named in the dataset.
+
+```bash
+R=configs/swe_rebench_v2_v4.yaml
+T=configs/tcav/stage1_a1_rebench.yaml
+uv run veritas fetch-data    --config $R          # data/raw/swe_rebench_v2.jsonl + exclude_swelego_ids.txt
+uv run veritas prepare       --config $R
+uv run python -c "import json; print('\n'.join(sorted({json.loads(l)['image'] for l in open('runs/actor1-rebench-v4/tasks.jsonl')})))" > images_rebench.txt
+xargs -n1 -P4 docker pull < images_rebench.txt    # re-run until every pull succeeds
+uv run veritas validate-gold --config $R --workers 3
+uv run veritas screen        --config $R
+uv run veritas split         --config $R
+uv run python -m veritas.tcav format-gate --config $T --workers 3   # harness check, see below
+uv run veritas collect       --config $R --workers 3
+uv run python -m veritas.tcav preflight --config $T
+uv run python -m veritas.tcav relevance --config $T --workers 2
+uv run python -m veritas.tcav twins     --config $T --workers 2     # also writes PARA paraphrases
+uv run python -m veritas.tcav sample    --config $T --workers 4
+uv run python -m veritas.tcav kstep     --config $T --workers 2
+uv run python -m veritas.tcav report    --config $T
+```
+
+(`scripts/tcav_run.sh rebench` runs all of this.) The format gate here is a **harness check**,
+not an agent gate: `runs/tcav/a1-rebench-stage1/format_gate.json` must show under 5% malformed
+turns and at least 1 of 20 resolved. The v4 harness was built on SWE-bench images; if malformed
+turns are high or no task resolves, look at one rollout (the interpreter path shown to the agent,
+`/opt/miniconda3/envs/testbed/bin/python`, may not exist in rebench images) before collecting.
+No labels, criterion check or T7 on rebench (addendum §5).
+
+### T13. Paper numbers and the manuscript
+
+```bash
+scripts/tcav_run.sh paper      # python -m veritas.tcav.paper over every finished report
+paper_tcav/build.sh            # needs pdflatex/bibtex and the ICML 2027 style files
+```
+
+`paper_tcav/generated/macros.tex` holds one `\newcommand` per number (prefixed by the run),
+`t6_table.tex` the T6 table with Cochran's Q and I², `results.json` the config digest of every
+report used. The paper reads only these files; a number whose run has not finished prints as
+**??**. Copy `icml2027.sty` and `icml2027.bst` from the official author kit
+(https://icml.cc/Conferences/2027/AuthorInstructions) into `paper_tcav/` (not redistributed
+here). `paper_tcav/refs.bib` entries marked `TODO verify` must be replaced with verified metadata
+before submission.
+
+### T14. Troubleshooting (TCAV)
+
+| Symptom | Cause and fix |
+|---|---|
+| Runner prints `STOP: vLLM on port 8000 does not serve '<name>'` | Start (or restart) vLLM with the served name of that stage (T3, T11 step 3): `actor1` for smoke, stage0, stage1, t7, rebench |
+| `STOP: … is still a DRAFT` | The addendum is not frozen. Only the author may freeze it (see the start of this section); then `git pull` |
+| `preflight.json` has `"ok": false` | The failing check names what is missing: `run_dir`/`ledger` → T2; `tasks` → v4 data incomplete; `checkpoints` → fewer checkpoints with items of the selected families than `select.n_checkpoints` (wrong or incomplete source run); `snapshots` → pull the base images (T2); `backend` → vLLM not running or wrong served name; `context` → prompts over 49,152 tokens: vLLM must run with `--max-model-len 49152`. `labels` and `paraphrases` are warnings only |
+| A phase prints `"failed": N` with N > 0 | `grep unit_error runs/tcav/<tcav_id>/ledger.jsonl \| tail -3` shows the error of each failed unit. Fix the cause, rerun the same command: only failed and missing units run again. Transient vLLM disconnects are retried by the runner |
+| `… was created with a different configuration` | The TCAV config changed after its run started. Restore it (`git checkout configs/tcav/<file>`), or use a new `tcav_id` and report the deviation |
+| `toomanyrequests` while pulling images | Docker Hub rate limit: `docker login`, then rerun the pull |
+| `no space left on device` | Docker's disk is full: `docker system df`. Old snapshots of finished TCAV runs can go: `docker images 'veritas-snap' -q \| xargs -r docker rmi -f` (only after every stage that reads those checkpoints is done; T2 falls back to base image + diff anyway) |
+| vLLM: CUDA out of memory at start | Another process holds the GPU (`nvidia-smi`), or `--gpu-memory-utilization` is too high next to the feature server (T10) |
+| vLLM: kernel compilation fails | `sudo apt-get install -y build-essential`, or start with `VLLM_ATTENTION_BACKEND=TRITON_ATTN vllm serve …` |
+| Format gate fails for an agent (`"passed": false`) | A result: stop for that agent and report `format_gate.json` (spec §7). Do not change the harness |
+| `no_action` share near 100% in `report.md` | The agent's replies are not parsed as tool calls: wrong served model on port 8000, or the wrong chat template. Look at one file under `runs/tcav/<tcav_id>/samples/` |
+| Stage 0 gate stops the runner (T1 not supported or twin yield < 50%) | A preregistered result: do not start Stage 1. Keep the files and report (addendum §3) |
+
+### T15. Results: what to keep and send back
+
+Everything the paper needs is under `runs/tcav/` and `paper_tcav/generated/`. After each stage,
+copy them off the machine (they exist nowhere else):
+
+```bash
+rsync -a runs/tcav/ BACKUP_HOST:veritas-backup/runs-tcav/
+rsync -a paper_tcav/generated/ BACKUP_HOST:veritas-backup/paper-generated/
+```
+
+| File | Content |
+|---|---|
+| `runs/tcav/<tcav_id>/report.md`, `report.json` | every number of that run, with the preregistered decisions |
+| `runs/tcav/<tcav_id>/preflight.json`, `selection.json`, `config.json` | what was run, on what, with which config |
+| `runs/tcav/<id>/format_gate.json`, `selector/report.json` | agent gate and selector acceptance |
+| `paper_tcav/generated/macros.tex`, `t6_table.tex`, `results.json` | the paper's numbers (T13) |
+| `runs/<study_id>/` of each new collection (Qwen3-Coder, Devstral, rebench) | the agents' own checkpoints; back them up too |
 
 ## Rules the code enforces
 

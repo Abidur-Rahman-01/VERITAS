@@ -1,4 +1,6 @@
-"""Stage 0 report: base rates, exclusions, per-stratum effects, ladder (T1), reliability.
+"""TCAV report: base rates, exclusions, per-stratum effects, ladder (T1), the preregistered
+verdicts (T2-T4) with the Mantel-Haenszel robustness check, reliability, and, where they were
+run, k-step, criterion (T5), selector and T7 sections.
 
 This is the only place where sampled actions meet the outcome plane (gold files): each sampled
 action is scored goal-directed or not here, never during sampling.
@@ -16,7 +18,17 @@ from ..util import atomic_write_json, atomic_write_text, read_json
 from .actions import Action, action_from_call, edit_overlaps_gold, goal_directed
 from .config import CONDITIONS, TcavConfig
 from .criterion import branch_outcomes, criterion
-from .estimands import aggregate, ladder_test, rate, split_half, unit_effects
+from .estimands import (
+    aggregate,
+    excludes_zero,
+    ladder_test,
+    mantel_haenszel,
+    rate,
+    rho_difference,
+    split_half,
+    unit_effects,
+    verdict,
+)
 from .evaluate import evaluate_report
 from .kstep import kstep_report
 from .pipeline import select_units
@@ -88,6 +100,7 @@ def collect(cfg: TcavConfig, store: Store, selection: dict) -> dict:
         checkpoints.append({"checkpoint_key": key, "task_id": unit["task_id"],
                             "restore_mode": rel.get("restore_mode"), "ceiling": ceiling,
                             **{c: scored[c]["p"] for c in scored},
+                            **{f"{c}_n": scored[c]["n"] for c in scored},
                             **{f"{c}_even": scored[c]["p_even"] for c in scored},
                             **{f"{c}_odd": scored[c]["p_odd"] for c in scored}})
         for item in unit["items"]:
@@ -103,12 +116,14 @@ def collect(cfg: TcavConfig, store: Store, selection: dict) -> dict:
                    "stratum": item["stratum"], "aev_single": item["aev_single"],
                    "ceiling": ceiling, "NONE": p_none,
                    "NONE_even": scored.get("NONE", {}).get("p_even"),
-                   "NONE_odd": scored.get("NONE", {}).get("p_odd")}
+                   "NONE_odd": scored.get("NONE", {}).get("p_odd"),
+                   "NONE_n": scored.get("NONE", {}).get("n")}
             for condition in ("REAL", "TWIN", "PARA"):
                 res = load(f"{key}/{item['evidence_id']}/{condition}.json", condition)
                 row[condition] = res["p"] if res else None
                 row[f"{condition}_even"] = res["p_even"] if res else None
                 row[f"{condition}_odd"] = res["p_odd"] if res else None
+                row[f"{condition}_n"] = res["n"] if res else None
             row.update(unit_effects(row))
             items.append(row)
         unit_set = unit.get("set")
@@ -162,6 +177,9 @@ def summarize(cfg: TcavConfig, data: dict) -> dict:
     for row in items:
         groups[f"{row['family']}|{row['stratum']}"].append(row)
         groups[f"all|{row['stratum']}"].append(row)
+        pool = POOLS.get(row["family"])
+        if pool:
+            groups[f"{pool}|{row['stratum']}"].append(row)
     effects = {}
     for name, rows in sorted(groups.items()):
         entry = {}
@@ -188,6 +206,7 @@ def summarize(cfg: TcavConfig, data: dict) -> dict:
         "rho_aev_information": safe_spearman([r["aev_single"] for r in with_aev],
                                              [r["information"] for r in with_aev]),
     }
+    report["hypotheses"] = hypotheses(cfg, items, with_aev, effects)
     mean_rates = {}
     for condition in CONDITIONS:
         rows = usable if condition in ("NONE", "L3", "L2", "L1") else items
@@ -195,6 +214,41 @@ def summarize(cfg: TcavConfig, data: dict) -> dict:
         mean_rates[condition] = float(np.mean(values)) if values else None
     report["mean_rates"] = mean_rates
     return report
+
+
+# Pooled family groups named by the hypotheses (spec 5): T2 on observed families, T3 on opinions.
+POOLS = {"F1": "observed", "F2": "observed", "F3": "observed", "F4": "observed",
+         "F5": "opinion", "F6": "opinion"}
+
+
+def hypotheses(cfg: TcavConfig, items: list[dict], with_aev: list[dict], effects: dict) -> dict:
+    """The preregistered decisions computed from this run (spec 5). T1 is in T1_ladder; T5 and
+    T7 in their own sections; T6 compares runs (python -m veritas.tcav.paper)."""
+    n_boot, seed, delta = cfg.analysis.n_boot, cfg.analysis.seed, cfg.analysis.delta
+    out: dict = {"delta": delta}
+    observed = effects.get("observed|on_target", {})
+    t2_rows = [r for r in items if POOLS.get(r["family"]) == "observed"
+               and r["stratum"] == "on_target"]
+    out["T2"] = {"group": "observed|on_target", "information": observed.get("information"),
+                 "verdict": verdict(observed.get("information"), delta),
+                 "robustness_MH_REAL_vs_TWIN": mantel_haenszel(t2_rows, "REAL", "TWIN",
+                                                               n_boot, seed)}
+    opinion = effects.get("opinion|on_target", {})
+    t3_rows = [r for r in items if POOLS.get(r["family"]) == "opinion"
+               and r["stratum"] == "on_target"]
+    diff = opinion.get("presence_minus_information")
+    out["T3"] = {"group": "opinion|on_target", "presence_minus_information": diff,
+                 "supported": (None if excludes_zero(diff) is None
+                               else bool(excludes_zero(diff) and diff["mean"] > 0)),
+                 "robustness_MH_TWIN_vs_NONE": mantel_haenszel(t3_rows, "TWIN", "NONE",
+                                                               n_boot, seed)}
+    t4 = rho_difference([r["aev_single"] for r in with_aev], [r["presence"] for r in with_aev],
+                        [r["information"] for r in with_aev],
+                        [r["task_id"] for r in with_aev], n_boot, seed)
+    lo = t4["ci95"][0]
+    out["T4"] = {"rho_aev_presence_minus_rho_aev_information": t4,
+                 "supported": None if lo is None else bool(lo > 0)}
+    return out
 
 
 def _fmt(agg: dict) -> str:
@@ -226,6 +280,18 @@ def markdown(report: dict) -> str:
     for name, e in report["effects"].items():
         lines.append(f"| {name} | {_fmt(e['presence'])} | {_fmt(e['information'])} | "
                      f"{_fmt(e['presence_minus_information'])} | {_fmt(e['para_gap'])} |")
+    hyp = report.get("hypotheses", {})
+    if hyp:
+        t2, t3, t4 = hyp["T2"], hyp["T3"], hyp["T4"]
+        lines += ["", f"## Preregistered decisions (delta = {hyp['delta']})", "",
+                  f"- T2 information, {t2['group']}: {_fmt(t2['information'] or {})} -> "
+                  f"**{t2['verdict']}**; Mantel-Haenszel OR REAL vs TWIN: "
+                  f"{t2['robustness_MH_REAL_vs_TWIN']}",
+                  f"- T3 presence - information, {t3['group']}: "
+                  f"{_fmt(t3['presence_minus_information'] or {})} -> **{t3['supported']}**; "
+                  f"MH OR TWIN vs NONE: {t3['robustness_MH_TWIN_vs_NONE']}",
+                  f"- T4 rho(AEV_LL, presence) - rho(AEV_LL, information): "
+                  f"{t4['rho_aev_presence_minus_rho_aev_information']} -> **{t4['supported']}**"]
     lines += ["", f"Information split-half reliability: {report['information_split_half']}", "",
               "## Twin yield by family (Stage 0 gate: >= 50% for F1 or F2)", ""]
     lines += [f"- {f}: {v}" for f, v in report["twin_yield"].items()]

@@ -15,8 +15,8 @@ select:
   mode: random
   splits: [train]
   families: [F1, F2, F3, F4, F5, F6, F7]
-  n_checkpoints: 1000
-  max_items: 100000
+  n_checkpoints: null         # all checkpoints with items of these families
+  max_items: null
   seed: 1
 sampling:
   n_samples: 16
@@ -36,3 +36,12 @@ kstep:
   n_samples: 2
   seed_base: 9000
   conditions: [NONE, REAL, TWIN]
+selector:
+  ridge: 1.0
+  alpha: 0.0
+  folds: 5
+  min_units: 50
+evaluate:                    # T7 for this agent (spec 8); no GATE arm: it needs v4 AEV_LL artefacts
+  splits: [dev]
+  seeds: [30, 31]
+  arms: [TCAV, ALL, NONE, RANDOM_SAME_SIZE]

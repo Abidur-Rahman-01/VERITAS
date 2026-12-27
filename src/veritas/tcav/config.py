@@ -42,8 +42,9 @@ class SelectConfig(Strict):
     mode: Literal["random", "validation"] = "random"
     splits: list[str] = Field(default_factory=lambda: ["train", "dev"])
     families: list[str] = Field(default_factory=lambda: ["F5", "F6"])
-    n_checkpoints: int = 25
-    max_items: int = 50
+    # None: every checkpoint (Stage 1 "all items"); preflight then needs at least one.
+    n_checkpoints: int | None = 25
+    max_items: int | None = 50
     seed: int = 0
 
 
@@ -119,6 +120,9 @@ class AnalysisConfig(Strict):
     n_boot: int = 5000
     ceiling: float = 0.8
     seed: int = 0
+    # Equivalence margin for T2 (spec 5): a CI inside (-delta, +delta) means "equivalent to zero".
+    # On the goal-directed rate scale; fixed in the preregistration addendum.
+    delta: float = 0.05
 
 
 class TcavConfig(Strict):

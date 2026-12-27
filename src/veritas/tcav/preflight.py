@@ -67,8 +67,9 @@ def preflight(cfg: TcavConfig, source: Source, store: Store, backend: Backend,
         return finish()
     selection = select_units(cfg, source, store)
     n = len(selection["checkpoints"])
-    check("checkpoints", n >= cfg.select.n_checkpoints,
-          f"{n} of {cfg.select.n_checkpoints} checkpoints with {cfg.select.families} items "
+    wanted = cfg.select.n_checkpoints
+    check("checkpoints", n >= (wanted if wanted is not None else 1),
+          f"{n} of {wanted if wanted is not None else 'all'} checkpoints with {cfg.select.families} items "
           f"({selection['n_candidates']} candidates); {len(selection['items'])} items")
     if n == 0:
         return finish()

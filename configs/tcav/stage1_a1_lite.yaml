@@ -1,6 +1,6 @@
 # TCAV Stage 1 (T2-T4, T6 for A1) and Stage 2 (selector, T7), agent A1 on its v4 checkpoints.
 # Run only after Stage 0 passed its gate and the Stage 1 preregistration addendum is committed.
-# Runbook: README, section "TCAV", steps T8-T11.
+# Runbook: README, section "TCAV", steps T7 (Stage 1), T9 (selector) and T10 (T7 rollouts).
 tcav_id: a1-lite-stage1
 source:
   config: configs/swe_bench_lite_v4.yaml
@@ -9,8 +9,8 @@ select:
   mode: random
   splits: [train]            # dev is held out for the T7 rollouts
   families: [F1, F2, F3, F4, F5, F6, F7]
-  n_checkpoints: 1000        # all train checkpoints with items
-  max_items: 100000
+  n_checkpoints: null         # all checkpoints with items of these families
+  max_items: null
   seed: 1
 sampling:
   n_samples: 16

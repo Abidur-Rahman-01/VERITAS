@@ -1,6 +1,7 @@
 # TCAV: Twin-Contrasted Action Value — design
 
-Date: 2026-12-08. Branch: `tcav-main-track` (from `v4-final-results`). Status: draft for approval.
+Date: 2026-12-08 (updated 2026-12-28). Branch: `tcav-main-track` (from `v4-final-results`), merged
+to `main` in PR #1. Preregistration: `2026-12-28-tcav-preregistration-addendum.md`.
 
 ## 1. Intent and why
 
@@ -26,8 +27,9 @@ checkpoint, family, card format, structure and length, but its decision-relevant
 by facts that execution in the sandbox shows are irrelevant to the bug. This splits each item's
 effect into a presence part, an information part and noise.
 
-The target is a main-track paper (NeurIPS 2027 or ICLR 2028; ICML 2027 is too early). The workshop
-paper stays as it is.
+The target is the ICML 2027 main track (decided 2026-12-28; abstract 14 January 2027, full paper
+22 January 2027, AoE). The run order and the order of cuts for that deadline are fixed in the
+addendum (§5 there). The workshop paper stays as it is.
 
 ## 2. Goals, non-goals, anti-goals
 
@@ -60,7 +62,8 @@ paper stays as it is.
 
 ## 3. Constraints
 
-- **Hardware:** one GPU host with 24 GB VRAM, separate from this laptop. Nothing local is
+- **Hardware:** one GPU host separate from this laptop (24 GB suffices for A1; Qwen3-Coder-30B-A3B
+  and Devstral-Small need at least 48 GB, §7). Nothing local is
   available there; the README stays a self-contained runbook.
 - **Compute:** one model resident at a time, served by the existing vLLM scripts and backend.
 - **Preregistration:** hypotheses, estimands, thresholds and decision rules are committed in a
@@ -198,8 +201,10 @@ For item *e* at checkpoint *t*, with *p_c* the goal-directed rate under conditio
 - noise floor = from p_REAL vs p_PARA and from split-half resampling of the 16 samples
 
 Aggregates by family, agent and benchmark use task-clustered percentile bootstrap (5,000 draws).
-As a robustness check, a mixed-effects logistic model: goal-directed ~ condition × family +
-(1 | task) + (1 | item). Equivalence margins and the smallest effect size of interest are fixed in
+As a robustness check, a Mantel–Haenszel common odds ratio stratified by unit with a
+task-clustered CI (fixed in the addendum, §4 there, before any data; it replaces the mixed-effects
+logistic model goal-directed ~ condition × family + (1 | task) + (1 | item), which would need a new
+dependency). Equivalence margins and the smallest effect size of interest are fixed in
 the preregistration addendum.
 
 ### 6.6 Criterion validation
@@ -359,11 +364,12 @@ building, `HTTPBackend.generate`, `tools.parse_tool_calls`, grading, ledger and 
 | Stage | Scope | Rough compute (to be measured in Stage 0) | Gate to next stage |
 |---|---|---|---|
 | 0 Pilot | preflight; 0a: NONE base rate and twin yield (no contrasts), then the addendum; 0b: A1 on v4 SWE-bench Lite checkpoints; 50 F5/F6 items + ladder on 25 checkpoints; N = 16; twin yield measured for F1–F4 on 20 checkpoints | a few GPU-hours | T1 supported; split-half reliability of the per-item estimate reported; twin yield ≥ 50% for at least F1 or F2 |
-| 1 Study | All A1 items; observed-family twins; criterion check; k-step subset; then Devstral and Qwen3-Coder on their own checkpoints; SWE-rebench-V2 | days per agent, dominated by trajectory collection | T2–T6 analysed; results stable to the robustness model |
+| 1 Study | All A1 items; observed-family twins; criterion check; k-step subset; then Devstral and Qwen3-Coder on their own checkpoints; A1 on SWE-rebench-V2 | days per agent, dominated by trajectory collection | T2–T6 analysed; results stable to the robustness check |
 | 2 Selector | Train and evaluate the selector on held-out tasks | days | T7 |
 
-Preregistration addendum before Stage 0 (T1, gate, N, outcome definition) and before Stage 1
-(T2–T7, margins, exclusions).
+Preregistration: the spec asked for an addendum before Stage 0b (T1, gate, N, outcome definition)
+and another before Stage 1 (T2–T7, margins, exclusions). For the ICML schedule both are fixed in one
+addendum committed before any TCAV data (`2026-12-28-tcav-preregistration-addendum.md`).
 
 ## 11. Testing
 
@@ -423,7 +429,8 @@ of submission, since the area moves monthly.
 
 ## 14. Threats and limits
 
-- 4-bit quantization of the larger agents may change their behaviour; reported per agent.
+- FP8 weights and FP8 KV cache for every agent (§7) may change behaviour relative to bf16; the
+  format-gate numbers are reported per agent.
 - Twin yield for observed families may be low (§6.2); Stage 0 measures it.
 - "Goal-directed" depends on the gold patch's file choice; agents may fix the bug elsewhere. k-step
   outcomes and branch validation check this.
