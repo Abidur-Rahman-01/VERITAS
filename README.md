@@ -12,7 +12,8 @@ deliver. The research design, literature review and analysis plan are in
 > this file. It is self-contained: it takes a fresh Ubuntu machine with an NVIDIA GPU to every
 > result and the paper's numbers, and lists every prerequisite, model, dataset and image with its
 > link and pinned revision. Follow it top to bottom (T0 → T15), running every command from the
-> repository root. Do **not** run §1–§13 for TCAV.
+> repository root. Do **not** run §1–§13 for TCAV. **TCAV does not use Docker**: it runs on one Linux
+> server, as a normal user, with Podman (T0b). The Docker commands in §1–§13 belong to the old study.
 >
 > Sections §0–§13 and S1–S12 below document the original VERITAS v1 study (SWE-rebench-V2,
 > `configs/study.yaml`, `veritas serve`). They are kept as the record of that study. TCAV builds
@@ -670,6 +671,59 @@ the addendum itself; it stops and asks the author.
 - Never delete or hand-edit anything under `runs/` (ledgers are hash-chained). Back it up (T15).
 - A gate failure is a result, not an error: stop, keep the files, and report it (T14).
 
+### TCAV quick start: what to do, in order (one Linux server, no Docker)
+
+Everything runs on **one Linux server, in one folder** (`~/veritas`), as a normal user. Docker is
+not installed and nothing runs as a root service.
+
+| Piece | Where it lives |
+|---|---|
+| Code and its Python environment | `~/veritas`, one environment `~/veritas/.venv`, made by `uv sync` |
+| Datasets | `~/veritas/data/raw/` |
+| Results | `~/veritas/runs/` |
+| Model weights | `/home/user/models/` |
+| vLLM (model server) | its own environment `~/vllm-env`: its torch version conflicts with the project's |
+| Task environments | task images, stored and run by **Podman** as your own user |
+
+**Why images are still needed.** Each benchmark task needs its own old Python version and pinned
+packages, so ~300 tasks cannot share one Python environment. The benchmark ships each task's
+environment as an image. Podman downloads and runs those images without Docker, without a daemon and
+without root. It also keeps the agent's shell commands away from your files and the network. Do not
+use `sandbox.kind: local` for results: it has no task environments and no isolation.
+
+**Why some commands say `docker`.** The code calls a program named `docker`. T0b makes that name a
+link to Podman, so no code or config changes.
+
+Do these steps in order. Do not go on until the check in the last column is true.
+
+| # | Do | Section | Go on when |
+|---|---|---|---|
+| 1 | Check the server: GPU, RAM, disk | T0 | it meets the table |
+| 2 | Install the tools and Podman | T0b | all the T0b checks pass |
+| 3 | Get the code, run `uv sync` and the tests | T1 | `55 passed` |
+| 4 | Download the model, copy the v4 run data, pull the task images | T2 | `"ledger": "verified"`, every pull succeeded |
+| 5 | Start vLLM in tmux window 0 | T3 | `curl` lists `actor1` |
+| 6 | `scripts/tcav_run.sh smoke` in tmux window 1 | T4, T4b | exit code 0, `report.md` exists |
+| 7 | The author reviews, freezes and commits the addendum; then `git pull` | "Preregistration" above | it is no longer a DRAFT |
+| 8 | `scripts/tcav_run.sh stage0` | T5–T6 | `Stage 0 gate passed` |
+| 9 | `scripts/tcav_run.sh stage1` | T7–T8 | the command finishes |
+| 10 | Restart vLLM with less GPU memory, start the feature server, `scripts/tcav_run.sh t7` | T9–T10 | the command finishes |
+| 11 | Start vLLM with Qwen3-Coder, `scripts/tcav_run.sh agent qwen3coder30b` (GPU ≥ 48 GB) | T11 | the command finishes |
+| 12 | Start vLLM with A1 again, `scripts/tcav_run.sh rebench` | T3, T12 | the command finishes |
+| 13 | Start vLLM with Devstral, `scripts/tcav_run.sh agent devstral` (GPU ≥ 48 GB) | T11 | the command finishes |
+| 14 | `scripts/tcav_run.sh paper`, then `paper_tcav/build.sh` | T13 | the paper builds |
+
+After every stage, back up the results (T15). If a command stops, read T14, fix the cause and run
+the same command again: finished work is kept. With a 24 GB GPU, skip steps 11 and 13 and name them
+in the paper as not run.
+
+**What was tested without Docker (2026-12-28).** The unchanged sandbox code (`src/veritas/sandbox.py`)
+ran on rootless Podman 4.9.3 on Ubuntu 24.04 with a small test image: isolation, limits, timeouts,
+snapshot, restore, rebuild and parallel workers all worked, and the tree hash was the same as on
+Docker. The real x86-64 benchmark images and the GPU path were **not** tested; the smoke run
+(step 6) is their first test. v4 ran on Docker, so state the change of container engine in the
+addendum before it is frozen.
+
 ### TCAV for ICML 2027: schedule
 
 Deadlines (AoE): abstract **14 January 2027**, full paper **22 January 2027**. Run in this order
@@ -704,11 +758,11 @@ gated or private, so **no Hugging Face token and no API key are needed**.
 |---|---|---|---|
 | GPU | 1 NVIDIA GPU. A1 alone: 24 GB. Qwen3-Coder-30B-A3B and Devstral-Small: ≥ 48 GB (80 GB is comfortable). Driver with CUDA 12.x | — | T0b |
 | CPU, RAM | ≥ 8 cores (task containers run on the CPU, 2 cores each), 64 GB RAM | — | — |
-| Disk | ≥ 600 GB free on the disk that holds Docker's data (`/var/lib/docker`): ≈ 0.3 TB SWE-bench Lite images + rebench images + checkpoint snapshot images; plus 124 GB of model weights (`/home/user/models`) and the run directories | — | T0b |
-| OS | Ubuntu 22.04 or 24.04, x86-64 (WSL2 with the NVIDIA WSL driver also works). Task images are x86-64; macOS cannot run them | — | T0b |
+| Disk | ≥ 600 GB free on the **local** disk (not NFS) that holds Podman's images (default `~/.local/share/containers`; T0b step 4 moves it): ≈ 0.3 TB SWE-bench Lite images + rebench images + checkpoint snapshot images; plus 124 GB of model weights (`/home/user/models`) and the run directories | — | T0b |
+| OS | Ubuntu 24.04, x86-64 (tested with its Podman 4.9; Ubuntu 22.04 ships Podman 3.4, not tested). Task images are x86-64; macOS cannot run them | — | T0b |
 | Network | Downloads, image pulls, `git pull`. Task containers themselves run with `--network none` | — | — |
-| Accounts | A free Docker Hub account (`docker login`): anonymous pulls are rate-limited and ~300 images are needed. No other account | https://hub.docker.com/signup | T0b |
-| System software | NVIDIA driver, Docker Engine (no NVIDIA container toolkit), git, curl, tmux, rsync, build-essential, uv; optional TeX Live for the paper | https://docs.docker.com/engine/install/ubuntu/, https://docs.astral.sh/uv/ | T0b |
+| Accounts | A free Docker Hub account (`podman login docker.io`). Docker Hub is only the website that hosts the images; Docker is not installed. Anonymous pulls are rate-limited and ~300 images are needed. No other account | https://hub.docker.com/signup | T0b |
+| System software | NVIDIA driver, Podman (no Docker, no NVIDIA container toolkit), git, curl, tmux, rsync, build-essential, uv; optional TeX Live for the paper | https://podman.io/docs/installation, https://docs.astral.sh/uv/ | T0b |
 | Code | `https://github.com/Abidur-Rahman-01/VERITAS`, branch `main` (public) | https://github.com/Abidur-Rahman-01/VERITAS | T1 |
 | Python | 3.12 (from `.python-version`; uv downloads it) | — | T1 |
 | Agent A1 | `Lego-X/SWE-Lego-Qwen3-8B` @ `00f37992485b78e9579a2674161d512781aee21e` (16 GB, Apache-2.0) | https://huggingface.co/Lego-X/SWE-Lego-Qwen3-8B | T2 |
@@ -738,26 +792,52 @@ nvidia-smi            # if missing: sudo ubuntu-drivers install, reboot, check a
 sudo apt-get update
 sudo apt-get install -y git curl tmux rsync build-essential ca-certificates
 
-# 3. Docker Engine, usable without sudo. The NVIDIA container toolkit is NOT needed.
-curl -fsSL https://get.docker.com | sh
-sudo usermod -aG docker "$USER"
-newgrp docker                       # or log out and back in
-docker run --rm hello-world         # must work without sudo
-docker login                        # Docker Hub account: raises the pull rate limit
-docker info --format '{{.DockerRootDir}}'   # this disk needs >= 600 GB free: df -h <that dir>
+# 3. Podman, instead of Docker. Containers use only the CPU: no NVIDIA container toolkit.
+sudo apt-get install -y podman uidmap slirp4netns dbus-user-session
+grep "^$USER:" /etc/subuid /etc/subgid      # one line from each file; if empty:
+                                            # sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 "$USER"
+sudo loginctl enable-linger "$USER"         # containers survive an SSH logout
+mkdir -p ~/.local/bin ~/.config/containers
+ln -sf "$(command -v podman)" ~/.local/bin/docker     # the code calls "docker"; this makes it Podman
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+echo 'unqualified-search-registries = ["docker.io"]' > ~/.config/containers/registries.conf
 
-# 4. uv (Python package and project manager).
+# 4. Only if your home disk has less than 600 GB free: keep the images on a bigger local disk.
+#    Do this before the first pull. Replace /data/podman with your own folder.
+sudo mkdir -p /data/podman && sudo chown "$USER" /data/podman
+printf '[storage]\ndriver = "overlay"\ngraphroot = "/data/podman"\n' > ~/.config/containers/storage.conf
+
+# 5. Log out, log in again over SSH (not with su or sudo), then check Podman:
+docker info --format '{{.Host.Security.Rootless}}'    # true (an error means this is real Docker: check PATH)
+podman info --format '{{.Store.GraphRoot}} {{.Host.CgroupsVersion}} {{.Host.CgroupControllers}}'
+                                            # your image folder, v2, and a list with cpu, memory and pids
+df -h "$(podman info --format '{{.Store.GraphRoot}}')"            # >= 600 GB free
+podman run --rm --network none --memory 1g --cpus 1 --pids-limit 100 docker.io/library/alpine:3.20 echo ok   # ok
+podman login docker.io                      # Docker Hub account: raises the pull rate limit
+
+# 6. uv (Python package and project manager).
 curl -LsSf https://astral.sh/uv/install.sh | sh
 exec "$SHELL" -l                    # new shell so that `uv` is on PATH
 uv --version
 
-# 5. Optional, only to build the paper on this machine (about 2 GB):
+# 7. Optional, only to build the paper on this machine (about 2 GB):
 sudo apt-get install -y texlive-latex-extra texlive-fonts-recommended texlive-science
 ```
 
 Keep long runs alive with `tmux`: `tmux new -s tcav` opens a session; `Ctrl-b c` opens a new
 window (use window 0 for vLLM, window 1 for the runner); `Ctrl-b d` detaches; `tmux attach -t tcav`
 re-attaches after an SSH drop.
+
+If `cpu` is missing from the controllers list, allow it once, then log out and in again:
+
+```bash
+sudo mkdir -p /etc/systemd/system/user@.service.d
+printf '[Service]\nDelegate=cpu cpuset io memory pids\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf
+sudo systemctl daemon-reload
+```
+
+No admin rights on the server? Ask the administrator to run the `sudo` lines of steps 1–3 once.
+Everything after that runs as your normal user.
 
 ### T1. Get the code on the GPU host
 
@@ -768,7 +848,7 @@ git fetch && git checkout main && git pull          # TCAV was merged to main in
 uv sync --extra dev --extra gpu --extra data
 uv run python -c "import torch; print(torch.cuda.is_available())"    # must print True
 uv run ruff check src/veritas/tcav tests/tcav   # All checks passed!
-uv run pytest -q tests/tcav          # expected: 55 passed (no GPU, no Docker needed)
+uv run pytest -q tests/tcav          # expected: 55 passed (no GPU, no containers needed)
 uv run pytest -q                     # whole suite: 130 passed, 1 skipped (about 10 min)
 ```
 
@@ -826,16 +906,16 @@ test -f runs/actor1-lite-v4/validate_plan.json && test -d runs/actor1-lite-v4/tr
 Only if the directory must stay elsewhere, set `source.run_dir` in every TCAV config before its
 first run.
 
-**Task images.** Every checkpoint export names a Docker snapshot image (`snapshot_id`) with
-the agent's workspace. Snapshots exist only on the host that ran v4 (`docker save` / `docker
-load` can move them). Where a snapshot is missing, TCAV starts the task's base image, applies the
+**Task images.** Every checkpoint export names a snapshot image (`snapshot_id`) with
+the agent's workspace. Snapshots exist only on the host that ran v4 (`docker save` there
+and `podman load` here can move them, but this is optional). Where a snapshot is missing, TCAV starts the task's base image, applies the
 export's `diff` and refuses the checkpoint unless the tree hash matches. So pull the base images
 in any case:
 
 ```bash
 uv run python -c "import json; print('\n'.join(sorted({json.loads(l)['image'] for l in open('runs/actor1-lite-v4/tasks.jsonl')})))" > images_lite.txt
 wc -l images_lite.txt
-xargs -n1 -P4 docker pull < images_lite.txt     # re-run until every pull succeeds (~0.3 TB)
+xargs -n1 -P4 podman pull < images_lite.txt     # re-run until every pull succeeds (~0.3 TB)
 ```
 
 ### T2b. Only if the v4 run is gone: rebuild it
@@ -929,7 +1009,7 @@ limit. Exit code 1 names what is missing. **Do not continue until `"ok": true`.*
 ### T4b. Smoke run on the real path (minutes)
 
 The tests use a local sandbox and a fake model. This run checks the real path once on the host:
-Docker snapshot restore (or base image + `diff` with the tree-hash check), the FAIL_TO_PASS
+snapshot restore (or base image + `diff` with the tree-hash check), the FAIL_TO_PASS
 coverage trace, the twin rewrite by the agent, vLLM sampling and the report. It uses 2
 checkpoints and 2 samples, has its own run directory and is not part of any result.
 
@@ -1191,7 +1271,7 @@ T=configs/tcav/stage1_a1_rebench.yaml
 uv run veritas fetch-data    --config $R          # data/raw/swe_rebench_v2.jsonl + exclude_swelego_ids.txt
 uv run veritas prepare       --config $R
 uv run python -c "import json; print('\n'.join(sorted({json.loads(l)['image'] for l in open('runs/actor1-rebench-v4/tasks.jsonl')})))" > images_rebench.txt
-xargs -n1 -P4 docker pull < images_rebench.txt    # re-run until every pull succeeds
+xargs -n1 -P4 podman pull < images_rebench.txt    # re-run until every pull succeeds
 uv run veritas validate-gold --config $R --workers 3
 uv run veritas screen        --config $R
 uv run veritas split         --config $R
@@ -1236,8 +1316,11 @@ before submission.
 | `preflight.json` has `"ok": false` | The failing check names what is missing: `run_dir`/`ledger` → T2; `tasks` → v4 data incomplete; `checkpoints` → fewer checkpoints with items of the selected families than `select.n_checkpoints` (wrong or incomplete source run); `snapshots` → pull the base images (T2); `backend` → vLLM not running or wrong served name; `context` → prompts over 49,152 tokens: vLLM must run with `--max-model-len 49152`. `labels` and `paraphrases` are warnings only |
 | A phase prints `"failed": N` with N > 0 | `grep unit_error runs/tcav/<tcav_id>/ledger.jsonl \| tail -3` shows the error of each failed unit. Fix the cause, rerun the same command: only failed and missing units run again. Transient vLLM disconnects are retried by the runner |
 | `… was created with a different configuration` | The TCAV config changed after its run started. Restore it (`git checkout configs/tcav/<file>`), or use a new `tcav_id` and report the deviation |
-| `toomanyrequests` while pulling images | Docker Hub rate limit: `docker login`, then rerun the pull |
-| `no space left on device` | Docker's disk is full: `docker system df`. Old snapshots of finished TCAV runs can go: `docker images 'veritas-snap' -q \| xargs -r docker rmi -f` (only after every stage that reads those checkpoints is done; T2 falls back to base image + diff anyway) |
+| `toomanyrequests` while pulling images | Docker Hub rate limit: `podman login docker.io`, then rerun the pull |
+| `docker: command not found`, or `docker info --format '{{.Host.Security.Rootless}}'` fails | The `docker` name does not point to Podman: repeat T0b step 3 and open a new shell |
+| Podman: `short-name … did not resolve` | `~/.config/containers/registries.conf` is missing: T0b step 3 |
+| Podman: a cgroup or `controller … is not available` error | The `cpu`/`memory`/`pids` limits are not allowed for your user: the `delegate.conf` fix in T0b. Log in over SSH, not with `su` |
+| `no space left on device` | Podman's disk is full: `podman system df`. Old snapshots of finished TCAV runs can go: `podman images --format '{{.Repository}}:{{.Tag}}' \| grep '^localhost/veritas-snap:' \| xargs -r podman rmi` (only after every stage that reads those checkpoints is done; T2 falls back to base image + diff anyway) |
 | vLLM: CUDA out of memory at start | Another process holds the GPU (`nvidia-smi`), or `--gpu-memory-utilization` is too high next to the feature server (T10) |
 | vLLM: kernel compilation fails | `sudo apt-get install -y build-essential`, or start with `VLLM_ATTENTION_BACKEND=TRITON_ATTN vllm serve …` |
 | Format gate fails for an agent (`"passed": false`) | A result: stop for that agent and report `format_gate.json` (spec §7). Do not change the harness |
@@ -1279,7 +1362,7 @@ rsync -a paper_tcav/generated/ BACKUP_HOST:veritas-backup/paper-generated/
 | Module | Role |
 |---|---|
 | `datafetch.py`, `tasks.py` | Pinned dataset download and exclusion ids; eligibility filters; repository-disjoint split |
-| `sandbox.py` | Network-less Docker workspace per branch (per-image WORKDIR, git history removed); snapshot/restore. `LocalSandbox` for tests |
+| `sandbox.py` | Network-less container workspace per branch (Podman for TCAV, through the `docker` command name) (per-image WORKDIR, git history removed); snapshot/restore. `LocalSandbox` for tests |
 | `tools.py`, `agent.py` | `execute_bash` / `str_replace_editor` / `finish` agent loop (JSON and Qwen3-Coder XML tool calls); checkpoint on every new patch state (max K) |
 | `producers.py`, `evidence.py` | Evidence families F1–F7, exact-hash validity rule, common renderer with a tokenizer-measured cap |
 | `policies.py` | Arms NONE, ALL, FIX, MANIPLE, QUALITY, LINUCB, GATE, ORACLE, RANDOM_SAME_SIZE, SHUFFLED (RESAMPLE in `study.py`) |
